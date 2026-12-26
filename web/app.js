@@ -271,10 +271,15 @@
   // ------------------------------------------------------------------ touch trails
   const trailCanvas = $('pad-trail');
   const trailCtx = trailCanvas.getContext('2d');
-  const TRAIL_HUES = [194, 268, 152, 332, 42];
-  const TRAIL_LIFE = 460;
-  const TRAIL_SPACING = 7;
-  const trailSprites = new Map();
+  const TRAIL_PALETTE = [
+    { hue: 196, sat: 86, light: 78 }, // 冰川蓝
+    { hue: 254, sat: 74, light: 81 }, // 雾紫
+    { hue: 168, sat: 62, light: 74 }, // 薄荷
+    { hue: 326, sat: 68, light: 82 }, // 樱粉
+    { hue: 42, sat: 72, light: 80 },  // 香槟
+  ];
+  const TRAIL_LIFE = 520;
+  const TRAIL_SPACING = 5;
   const trailStrokes = [];
   const trailRipples = [];
   const trailActive = new Map();
@@ -283,22 +288,9 @@
   let trailH = 0;
   let trailDpr = 1;
 
-  function makeTrailSprite(hue) {
-    let sprite = trailSprites.get(hue);
-    if (sprite) return sprite;
-    sprite = document.createElement('canvas');
-    sprite.width = sprite.height = 64;
-    const g = sprite.getContext('2d');
-    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grad.addColorStop(0, 'rgba(255,255,255,.96)');
-    grad.addColorStop(0.16, `hsla(${hue}, 100%, 84%, .96)`);
-    grad.addColorStop(0.36, `hsla(${hue}, 100%, 68%, .62)`);
-    grad.addColorStop(0.64, `hsla(${hue}, 100%, 62%, .2)`);
-    grad.addColorStop(1, `hsla(${hue}, 100%, 60%, 0)`);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 64, 64);
-    trailSprites.set(hue, sprite);
-    return sprite;
+  function trailColor(p, alpha = 1, light = p.light, sat = p.sat) {
+    const a = Math.max(0, Math.min(1, alpha)).toFixed(3);
+    return `hsla(${p.hue}, ${sat}%, ${Math.min(96, light)}%, ${a})`;
   }
 
   function resizeTrailCanvas() {
@@ -320,8 +312,7 @@
     }
   }
 
-  function trailPoint(e) {
-    const rect = pad.getBoundingClientRect();
+  function trailPoint(e, rect = pad.getBoundingClientRect()) {
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }
 
@@ -329,15 +320,15 @@
     if (!trailRaf) trailRaf = requestAnimationFrame(trailFrame);
   }
 
-  function spawnRipple(x, y, hue, opts = {}) {
+  function spawnRipple(x, y, palette, opts = {}) {
     trailRipples.push({
-      x, y, hue,
+      x, y, palette,
       start: opts.start ?? performance.now(),
       life: opts.life ?? 480,
-      r0: opts.r0 ?? 6,
-      r1: opts.r1 ?? 48,
-      width: opts.width ?? 2,
-      alpha: opts.alpha ?? 0.8,
+      r0: opts.r0 ?? 5,
+      r1: opts.r1 ?? 40,
+      width: opts.width ?? 1.3,
+      alpha: opts.alpha ?? 0.7,
       flash: opts.flash ?? 0,
     });
     scheduleTrail();
@@ -350,13 +341,13 @@
     const { x, y } = trailPoint(e);
     const used = new Set();
     for (const stroke of trailStrokes) {
-      if (stroke.active) used.add(stroke.hue);
+      if (stroke.active) used.add(stroke.palette);
     }
-    let hue = TRAIL_HUES.find((h) => !used.has(h));
-    if (hue === undefined) hue = TRAIL_HUES[trailStrokes.length % TRAIL_HUES.length];
+    let palette = TRAIL_PALETTE.find((p) => !used.has(p));
+    if (!palette) palette = TRAIL_PALETTE[trailStrokes.length % TRAIL_PALETTE.length];
     const stroke = {
-      hue,
-      points: [{ x, y, t: now, r: 2.1 }],
+      palette,
+      points: [{ x, y, t: now }],
       active: true,
       x, y,
       lastX: x, lastY: y, lastT: now,
@@ -365,45 +356,44 @@
     };
     trailStrokes.push(stroke);
     trailActive.set(e.pointerId, stroke);
-    // Soft press-in ring so even a quick touch immediately shows where it landed.
-    spawnRipple(x, y, hue, { life: 320, r0: 4, r1: 28, width: 1.8, alpha: 0.48 });
+    // A barely-there press ring, so a touch registers visually before it moves.
+    spawnRipple(x, y, palette, { life: 280, r0: 3, r1: 20, width: 1.0, alpha: 0.32 });
+  }
+
+  function pushTrailPoint(stroke, x, y, now) {
+    const dx = x - stroke.lastX;
+    const dy = y - stroke.lastY;
+    const dist = Math.hypot(dx, dy);
+    if (dist < TRAIL_SPACING) return;
+    const steps = Math.min(24, Math.ceil(dist / TRAIL_SPACING));
+    for (let i = 1; i <= steps; i++) {
+      const f = i / steps;
+      stroke.points.push({
+        x: stroke.lastX + dx * f,
+        y: stroke.lastY + dy * f,
+        t: now,
+      });
+    }
+    stroke.lastX = x;
+    stroke.lastY = y;
+    stroke.lastT = now;
   }
 
   function moveTrail(e) {
     const stroke = trailActive.get(e.pointerId);
     if (!stroke) return;
     const now = performance.now();
-    const { x, y } = trailPoint(e);
-    const downDx = x - stroke.downX;
-    const downDy = y - stroke.downY;
-    if (!stroke.moved && downDx * downDx + downDy * downDy > 144) stroke.moved = true;
-    stroke.x = x;
-    stroke.y = y;
-    const dx = x - stroke.lastX;
-    const dy = y - stroke.lastY;
-    const dist = Math.hypot(dx, dy);
-    if (dist >= TRAIL_SPACING) {
-      const steps = Math.min(16, Math.max(1, Math.floor(dist / TRAIL_SPACING)));
-      const dt = Math.max(1, now - stroke.lastT);
-      const speed = dist / dt;
-      const r = Math.min(4.1, 2.0 + Math.min(2.1, speed * 0.45));
-      for (let i = 1; i <= steps; i++) {
-        const f = i / steps;
-        stroke.points.push({
-          x: stroke.lastX + dx * f,
-          y: stroke.lastY + dy * f,
-          t: now - (1 - f) * Math.min(dt, 22),
-          r,
-        });
-      }
-      stroke.lastX = x;
-      stroke.lastY = y;
-      stroke.lastT = now;
-    } else if (now - stroke.lastT >= 48) {
-      stroke.points.push({ x, y, t: now, r: 2.1 });
-      stroke.lastX = x;
-      stroke.lastY = y;
-      stroke.lastT = now;
+    const rect = pad.getBoundingClientRect();
+    const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+    const events = coalesced && coalesced.length ? coalesced : [e];
+    for (const ev of events) {
+      const { x, y } = trailPoint(ev, rect);
+      const downDx = x - stroke.downX;
+      const downDy = y - stroke.downY;
+      if (!stroke.moved && downDx * downDx + downDy * downDy > 144) stroke.moved = true;
+      stroke.x = x;
+      stroke.y = y;
+      pushTrailPoint(stroke, x, y, now);
     }
     scheduleTrail();
   }
@@ -412,25 +402,105 @@
     const stroke = trailActive.get(e.pointerId);
     if (!stroke) return;
     trailActive.delete(e.pointerId);
-    stroke.active = false;
     const now = performance.now();
     if (!cancelled) {
       const { x, y } = trailPoint(e);
+      if (Math.hypot(x - stroke.lastX, y - stroke.lastY) > 0.4) {
+        stroke.points.push({ x, y, t: now });
+      }
       stroke.x = x;
       stroke.y = y;
       if (!stroke.moved && now - stroke.downT < 550) {
-        // Tap burst: a crisp ring + a delayed echo + a centered glow pop.
-        spawnRipple(x, y, stroke.hue, {
-          life: 560, r0: 8, r1: 66, width: 2.6, alpha: 0.95, flash: 46,
+        // Tap: fine expanding rings with a soft center bloom.
+        spawnRipple(x, y, stroke.palette, {
+          life: 560, r0: 5, r1: 46, width: 1.35, alpha: 0.78, flash: 24,
         });
-        spawnRipple(x, y, stroke.hue, {
-          start: now + 75, life: 560, r0: 6, r1: 44, width: 1.7, alpha: 0.52,
+        spawnRipple(x, y, stroke.palette, {
+          start: now + 70, life: 560, r0: 4, r1: 30, width: 0.95, alpha: 0.36,
+        });
+        spawnRipple(x, y, stroke.palette, {
+          start: now + 130, life: 620, r0: 3, r1: 18, width: 0.8, alpha: 0.22,
         });
       } else if (!stroke.moved) {
-        spawnRipple(x, y, stroke.hue, { life: 420, r0: 6, r1: 44, width: 2, alpha: 0.7 });
+        spawnRipple(x, y, stroke.palette, {
+          life: 420, r0: 4, r1: 30, width: 1.1, alpha: 0.46,
+        });
       }
     }
+    stroke.active = false;
     scheduleTrail();
+  }
+
+  function traceSmoothPath(pts) {
+    trailCtx.beginPath();
+    trailCtx.moveTo(pts[0].x, pts[0].y);
+    if (pts.length === 2) {
+      trailCtx.lineTo(pts[1].x, pts[1].y);
+      return;
+    }
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i];
+      const n = pts[i + 1];
+      trailCtx.quadraticCurveTo(p.x, p.y, (p.x + n.x) / 2, (p.y + n.y) / 2);
+    }
+    const last = pts[pts.length - 1];
+    trailCtx.lineTo(last.x, last.y);
+  }
+
+  function drawTrailLine(pts, palette, overall) {
+    if (pts.length < 2 || overall <= 0) return;
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    traceSmoothPath(pts);
+    trailCtx.lineCap = 'round';
+    trailCtx.lineJoin = 'round';
+
+    // A wide airy halo, a soft colored ribbon, and a near-white silky core.
+    const layers = [
+      { width: 14, sat: palette.sat * 0.85, light: palette.light - 4, alpha: 0.18 },
+      { width: 5.4, sat: palette.sat, light: palette.light, alpha: 0.38 },
+      { width: 1.9, sat: palette.sat * 0.35, light: 94, alpha: 0.9 },
+    ];
+    const stops = [[0, 0], [0.28, 0.1], [0.58, 0.32], [0.82, 0.66], [1, 1]];
+    for (const layer of layers) {
+      if (dist > 1.5) {
+        const g = trailCtx.createLinearGradient(a.x, a.y, b.x, b.y);
+        for (const [stop, factor] of stops) {
+          g.addColorStop(stop, trailColor(palette, layer.alpha * factor * overall, layer.light, layer.sat));
+        }
+        trailCtx.strokeStyle = g;
+      } else {
+        trailCtx.strokeStyle = trailColor(palette, layer.alpha * 0.42 * overall, layer.light, layer.sat);
+      }
+      trailCtx.lineWidth = layer.width;
+      trailCtx.stroke();
+    }
+  }
+
+  function drawTrailTip(x, y, palette, now) {
+    const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+    const r = 16 + pulse * 1.6;
+    const g = trailCtx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, trailColor(palette, 0.9, 94, palette.sat * 0.35));
+    g.addColorStop(0.18, trailColor(palette, 0.5, palette.light + 4));
+    g.addColorStop(0.46, trailColor(palette, 0.13, palette.light));
+    g.addColorStop(1, trailColor(palette, 0));
+    trailCtx.fillStyle = g;
+    trailCtx.beginPath();
+    trailCtx.arc(x, y, r, 0, Math.PI * 2);
+    trailCtx.fill();
+
+    trailCtx.fillStyle = 'rgba(255,255,255,.92)';
+    trailCtx.beginPath();
+    trailCtx.arc(x, y, 2.1 + pulse * 0.25, 0, Math.PI * 2);
+    trailCtx.fill();
+
+    trailCtx.strokeStyle = trailColor(palette, 0.24, 92, palette.sat * 0.3);
+    trailCtx.lineWidth = 0.8;
+    trailCtx.beginPath();
+    trailCtx.arc(x, y, 5.2 + pulse * 0.4, 0, Math.PI * 2);
+    trailCtx.stroke();
   }
 
   function trailFrame(now) {
@@ -438,40 +508,32 @@
     if (!trailW || !trailH) resizeTrailCanvas();
     trailCtx.setTransform(trailDpr, 0, 0, trailDpr, 0, 0);
     trailCtx.clearRect(0, 0, trailW, trailH);
+    trailCtx.globalCompositeOperation = 'source-over';
+    trailCtx.globalAlpha = 1;
     let alive = false;
 
-    trailCtx.globalCompositeOperation = 'lighter';
     for (let i = trailStrokes.length - 1; i >= 0; i--) {
       const stroke = trailStrokes[i];
       let cut = 0;
       while (cut < stroke.points.length && now - stroke.points[cut].t > TRAIL_LIFE) cut++;
       if (cut) stroke.points.splice(0, cut);
 
-      if (stroke.points.length) {
-        alive = true;
-        const sprite = makeTrailSprite(stroke.hue);
-        for (const pt of stroke.points) {
-          const k = 1 - (now - pt.t) / TRAIL_LIFE;
-          if (k <= 0) continue;
-          const size = pt.r * (0.65 + 0.55 * k) * 5.2;
-          trailCtx.globalAlpha = k * k * 0.92;
-          trailCtx.drawImage(sprite, pt.x - size / 2, pt.y - size / 2, size, size);
-        }
-      }
+      let pts = stroke.points;
       if (stroke.active) {
         alive = true;
-        const pulse = 0.5 + 0.5 * Math.sin(now / 105);
-        const sprite = makeTrailSprite(stroke.hue);
-        const size = (4.6 + pulse * 0.7) * 5.0;
-        trailCtx.globalAlpha = 0.95;
-        trailCtx.drawImage(sprite, stroke.x - size / 2, stroke.y - size / 2, size, size);
-        trailCtx.globalAlpha = 0.9;
-        trailCtx.fillStyle = 'rgba(255,255,255,.92)';
-        trailCtx.beginPath();
-        trailCtx.arc(stroke.x, stroke.y, 2.0 + pulse * 0.35, 0, Math.PI * 2);
-        trailCtx.fill();
+        const last = pts[pts.length - 1];
+        if (!last || Math.hypot(stroke.x - last.x, stroke.y - last.y) > 0.4) {
+          pts = pts.concat({ x: stroke.x, y: stroke.y, t: now });
+        }
+        drawTrailLine(pts, stroke.palette, 1);
+        drawTrailTip(stroke.x, stroke.y, stroke.palette, now);
+      } else if (pts.length) {
+        alive = true;
+        const last = pts[pts.length - 1];
+        const fade = Math.pow(Math.max(0, 1 - (now - last.t) / TRAIL_LIFE), 1.25);
+        drawTrailLine(pts, stroke.palette, fade);
       }
-      if (!stroke.active && !stroke.points.length) trailStrokes.splice(i, 1);
+      if (!stroke.active && !pts.length) trailStrokes.splice(i, 1);
     }
 
     for (let i = trailRipples.length - 1; i >= 0; i--) {
@@ -483,29 +545,37 @@
       alive = true;
       const ease = 1 - Math.pow(1 - k, 3);
       const radius = r.r0 + (r.r1 - r.r0) * ease;
-      const alpha = r.alpha * Math.pow(1 - k, 1.5);
-      trailCtx.globalAlpha = 1;
+      const alpha = r.alpha * Math.pow(1 - k, 1.8);
+      const p = r.palette;
+
+      trailCtx.strokeStyle = trailColor(p, alpha * 0.16, p.light);
+      trailCtx.lineWidth = r.width * 4.5;
       trailCtx.beginPath();
       trailCtx.arc(r.x, r.y, radius, 0, Math.PI * 2);
-      trailCtx.strokeStyle = `hsla(${r.hue}, 100%, 66%, ${alpha * 0.22})`;
-      trailCtx.lineWidth = r.width * 4 * (1 - k * 0.35);
       trailCtx.stroke();
+
+      trailCtx.strokeStyle = trailColor(p, alpha * 0.9, Math.min(94, p.light + 8));
+      trailCtx.lineWidth = r.width;
       trailCtx.beginPath();
       trailCtx.arc(r.x, r.y, radius, 0, Math.PI * 2);
-      trailCtx.strokeStyle = `hsla(${r.hue}, 100%, 78%, ${alpha})`;
-      trailCtx.lineWidth = r.width * (1 - k * 0.45);
       trailCtx.stroke();
+
       if (r.flash) {
-        const fs = r.flash * (0.65 + 0.75 * (1 - k));
-        trailCtx.globalAlpha = alpha * Math.max(0, 1 - k * 2.2);
-        const sprite = makeTrailSprite(r.hue);
-        trailCtx.drawImage(sprite, r.x - fs / 2, r.y - fs / 2, fs, fs);
-        trailCtx.globalAlpha = 1;
+        const fk = Math.max(0, 1 - k * 2.4);
+        if (fk > 0) {
+          const fr = r.flash * (0.45 + 0.55 * (1 - k));
+          const fg = trailCtx.createRadialGradient(r.x, r.y, 0, r.x, r.y, fr);
+          fg.addColorStop(0, trailColor(p, alpha * 0.75 * fk, 96, 30));
+          fg.addColorStop(0.35, trailColor(p, alpha * 0.25 * fk));
+          fg.addColorStop(1, trailColor(p, 0));
+          trailCtx.fillStyle = fg;
+          trailCtx.beginPath();
+          trailCtx.arc(r.x, r.y, fr, 0, Math.PI * 2);
+          trailCtx.fill();
+        }
       }
     }
 
-    trailCtx.globalAlpha = 1;
-    trailCtx.globalCompositeOperation = 'source-over';
     if (alive) scheduleTrail();
   }
 
