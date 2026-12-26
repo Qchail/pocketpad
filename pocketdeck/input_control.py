@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import plistlib
 import subprocess
 import threading
 import time
@@ -59,6 +60,176 @@ def accessibility_trusted() -> bool:
         return bool(lib.AXIsProcessTrusted())
     except Exception:
         return True  # unknown; assume yes so we don't nag incorrectly
+
+
+
+class _SpaceSwitcher:
+    """Switch macOS Spaces directly through SkyLight (avoids flaky hotkeys)."""
+
+    _ready: bool | None = None
+
+    @classmethod
+    def _init(cls) -> bool:
+        if cls._ready is not None:
+            return cls._ready
+        cls._ready = False
+        try:
+            cls.sky = ctypes.CDLL(
+                "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
+            )
+            cls.cg = ctypes.CDLL(
+                "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+            )
+            cls.cf = ctypes.CDLL(
+                "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+            )
+            cls.sky.CGSMainConnectionID.restype = ctypes.c_int32
+            cls.sky.SLSCopyManagedDisplaySpaces.argtypes = [ctypes.c_int32]
+            cls.sky.SLSCopyManagedDisplaySpaces.restype = ctypes.c_void_p
+            cls.sky.SLSManagedDisplayGetCurrentSpace.argtypes = [
+                ctypes.c_int32, ctypes.c_void_p
+            ]
+            cls.sky.SLSManagedDisplayGetCurrentSpace.restype = ctypes.c_uint64
+            cls.sky.SLSManagedDisplaySetCurrentSpace.argtypes = [
+                ctypes.c_int32, ctypes.c_void_p, ctypes.c_uint64
+            ]
+            cls.sky.SLSManagedDisplaySetCurrentSpace.restype = None
+            cls.cg.CGDisplayCreateUUIDFromDisplayID.argtypes = [ctypes.c_uint32]
+            cls.cg.CGDisplayCreateUUIDFromDisplayID.restype = ctypes.c_void_p
+            cls.cf.CFStringCreateWithCString.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32
+            ]
+            cls.cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+            cls.cf.CFStringGetCString.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32
+            ]
+            cls.cf.CFStringGetCString.restype = ctypes.c_bool
+            cls.cf.CFUUIDCreateString.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            cls.cf.CFUUIDCreateString.restype = ctypes.c_void_p
+            cls.cf.CFPropertyListCreateData.argtypes = [
+                ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int,
+                ctypes.c_uint64, ctypes.c_void_p,
+            ]
+            cls.cf.CFPropertyListCreateData.restype = ctypes.c_void_p
+            cls.cf.CFDataGetLength.argtypes = [ctypes.c_void_p]
+            cls.cf.CFDataGetLength.restype = ctypes.c_long
+            cls.cf.CFDataGetBytePtr.argtypes = [ctypes.c_void_p]
+            cls.cf.CFDataGetBytePtr.restype = ctypes.POINTER(ctypes.c_char)
+            cls.cf.CFRelease.argtypes = [ctypes.c_void_p]
+            cls.cf.CFRelease.restype = None
+            cls.conn = cls.sky.CGSMainConnectionID()
+            cls._ready = True
+        except Exception:
+            cls._ready = False
+        return cls._ready
+
+    @classmethod
+    def _cfstr(cls, text: str) -> int:
+        return cls.cf.CFStringCreateWithCString(None, text.encode("utf-8"), 0x08000100)
+
+    @classmethod
+    def _displays(cls) -> list[dict]:
+        arr = cls.sky.SLSCopyManagedDisplaySpaces(cls.conn)
+        if not arr:
+            return []
+        data = cls.cf.CFPropertyListCreateData(None, arr, 200, 0, None)
+        cls.cf.CFRelease(arr)
+        if not data:
+            return []
+        try:
+            ln = cls.cf.CFDataGetLength(data)
+            ptr = cls.cf.CFDataGetBytePtr(data)
+            raw = ctypes.string_at(ptr, ln)
+            return plistlib.loads(raw)
+        finally:
+            cls.cf.CFRelease(data)
+
+    @classmethod
+    def _pointer_display_uuid(cls) -> str:
+        p = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+        try:
+            _err, ids, _cnt = Quartz.CGGetActiveDisplayList(16, None, None)
+        except Exception:
+            ids = []
+        for did in ids:
+            try:
+                b = Quartz.CGDisplayBounds(did)
+            except Exception:
+                continue
+            if b.origin.x <= p.x < b.origin.x + b.size.width and \
+               b.origin.y <= p.y < b.origin.y + b.size.height:
+                ref = cls.cg.CGDisplayCreateUUIDFromDisplayID(int(did))
+                if not ref:
+                    continue
+                sref = cls.cf.CFUUIDCreateString(None, ref)
+                cls.cf.CFRelease(ref)
+                if not sref:
+                    continue
+                try:
+                    buf = ctypes.create_string_buffer(128)
+                    ok = cls.cf.CFStringGetCString(sref, buf, len(buf), 0x08000100)
+                    if ok:
+                        return buf.value.decode("utf-8")
+                finally:
+                    cls.cf.CFRelease(sref)
+        return ""
+
+    @classmethod
+    def switch(cls, swipe_dir: str) -> bool:
+        """swipe_dir: fingers moved 'left' or 'right'."""
+        if swipe_dir not in ("left", "right") or not cls._init():
+            return False
+        try:
+            displays = cls._displays()
+            uuid = cls._pointer_display_uuid()
+            target = None
+            for d in displays:
+                if d.get("Display Identifier") != uuid:
+                    continue
+                target = d
+                break
+            if target is None and len(displays) == 1:
+                target = displays[0]
+            if target is None:
+                # fall back to the display whose current space matches the active one
+                for d in displays:
+                    if d.get("Spaces") and len(d["Spaces"]) > 1:
+                        target = d
+                        break
+            if target is None:
+                return False
+            did = target.get("Display Identifier")
+            if not did:
+                return False
+            spaces = [
+                int(sp["ManagedSpaceID"])
+                for sp in target.get("Spaces", [])
+                if "ManagedSpaceID" in sp
+            ]
+            if len(spaces) < 2:
+                return False
+            cf_did = cls._cfstr(did)
+            try:
+                current = int(cls.sky.SLSManagedDisplayGetCurrentSpace(cls.conn, cf_did))
+            finally:
+                cls.cf.CFRelease(cf_did)
+            if current not in spaces:
+                return False
+            idx = spaces.index(current)
+            # Fingers moving left = reveal the space on the right.
+            nxt = idx + 1 if swipe_dir == "left" else idx - 1
+            if nxt < 0 or nxt >= len(spaces):
+                return False
+            cf_did = cls._cfstr(did)
+            try:
+                cls.sky.SLSManagedDisplaySetCurrentSpace(
+                    cls.conn, cf_did, int(spaces[nxt])
+                )
+            finally:
+                cls.cf.CFRelease(cf_did)
+            return True
+        except Exception:
+            return False
 
 
 class InputController:
@@ -311,6 +482,8 @@ class InputController:
 
     def gesture(self, name: str, direction: str = "") -> None:
         if name == "swipe":
+            if direction in ("left", "right") and _SpaceSwitcher.switch(direction):
+                return
             combo = self._SWIPE_KEYS.get(direction)
             if combo:
                 self.key(combo)
