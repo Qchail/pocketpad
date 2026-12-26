@@ -740,11 +740,18 @@
       endDrag();
       mode = 'two';
       const c = centroid();
+      const sp0 = spread();
+      const starts = new Map();
+      for (const [id, pt] of pointers) starts.set(id, { x: pt.x, y: pt.y });
       twoState = {
         startTime: now,
+        startX: c.x, startY: c.y,
+        startSpread: sp0,
+        starts,
         lastX: c.x, lastY: c.y, lastT: now,
         moved: 0, zoomAcc: 0, zoomDir: 0,
-        lastSpread: spread(),
+        lastSpread: sp0,
+        gesture: null, // locked per gesture: 'scroll' | 'zoom'
         vx: 0, vy: 0,
       };
     } else {
@@ -809,36 +816,76 @@
 
       const inv = settings.scrollInvert ? -1 : 1;
       const sens = Number(settings.scrollSens) || 1;
-
-      // Pinch: continuous spread delta drives native smooth Accessibility
-      // screen zoom. A per-event deadband + same-direction requirement keeps
-      // resting-finger jitter from accumulating into unwanted zoom.
       const sp = spread();
-      const dSpread = sp - twoState.lastSpread;
-      twoState.lastSpread = sp;
-      const ZOOM_DEADBAND = 1.5;
-      const pinchDominant =
-        Math.abs(dSpread) > ZOOM_DEADBAND && Math.abs(dSpread) > moved * 0.9;
-      if (pinchDominant) {
-        const dir = dSpread > 0 ? 1 : -1;
-        if (twoState.zoomDir !== dir) {
-          twoState.zoomDir = dir;
-          twoState.zoomAcc = 0;
+
+      // Classify once per two-finger gesture. Scrolling moves both fingers
+      // in the same direction; pinching moves them in opposite directions.
+      // Locking the mode prevents vertical scrolling from ever flipping zoom.
+      if (!twoState.gesture) {
+        const disp = [];
+        for (const [id, pt] of pointers) {
+          const st = twoState.starts.get(id);
+          if (st) disp.push([pt.x - st.x, pt.y - st.y]);
         }
-        twoState.zoomAcc += dSpread - dir * ZOOM_DEADBAND;
-        const z = Math.trunc(twoState.zoomAcc);
-        if (z !== 0) {
-          twoState.zoomAcc -= z;
-          send({ type: 'zoom', dy: z });
+        let n1 = 0, n2 = 0, n1n2 = 0, sameDir = false, opposite = false;
+        if (disp.length === 2) {
+          const [ax, ay] = disp[0];
+          const [bx, by] = disp[1];
+          n1 = Math.hypot(ax, ay);
+          n2 = Math.hypot(bx, by);
+          n1n2 = n1 * n2;
+          if (n1 >= 3 && n2 >= 3 && n1n2 > 0) {
+            const cos = (ax * bx + ay * by) / n1n2;
+            sameDir = cos > 0;
+            opposite = cos < -0.35;
+          }
         }
-      } else {
-        // Stop and drop any partial pinch accumulation while fingers pause.
-        twoState.zoomDir = 0;
-        twoState.zoomAcc = 0;
+        const centerTravel = Math.hypot(
+          c.x - twoState.startX, c.y - twoState.startY
+        );
+        const spreadAbs = Math.abs(sp - twoState.startSpread);
+        const elapsed = now - twoState.startTime;
+        if (spreadAbs >= 10 && opposite && spreadAbs >= centerTravel * 0.9) {
+          // Keep lastSpread at the gesture start so the first pinch motion is
+          // applied smoothly rather than discarded during classification.
+          twoState.gesture = 'zoom';
+        } else if (centerTravel >= 8 && sameDir && centerTravel >= spreadAbs * 0.6) {
+          twoState.gesture = 'scroll';
+        } else if (centerTravel >= 14 && n1 >= 3 && n2 >= 3 && !opposite) {
+          twoState.gesture = 'scroll';
+        } else if (
+          spreadAbs >= 22 && !sameDir && spreadAbs >= centerTravel * 1.5 && elapsed >= 60
+        ) {
+          twoState.gesture = 'zoom';
+          twoState.lastSpread = sp;
+        }
       }
 
-      // Scroll: finger movement moves the content in the same direction.
-      if (twoState.moved > 6 && moved > 0 && !pinchDominant) {
+      if (twoState.gesture === 'zoom') {
+        // Pinch: continuous spread delta drives native smooth Accessibility
+        // screen zoom. A deadband + same-direction requirement keeps resting
+        // finger jitter from accumulating into unwanted zoom.
+        const dSpread = sp - twoState.lastSpread;
+        twoState.lastSpread = sp;
+        const ZOOM_DEADBAND = 1.5;
+        if (Math.abs(dSpread) > ZOOM_DEADBAND) {
+          const dir = dSpread > 0 ? 1 : -1;
+          if (twoState.zoomDir !== dir) {
+            twoState.zoomDir = dir;
+            twoState.zoomAcc = 0;
+          }
+          twoState.zoomAcc += dSpread - dir * ZOOM_DEADBAND;
+          const z = Math.trunc(twoState.zoomAcc);
+          if (z !== 0) {
+            twoState.zoomAcc -= z;
+            send({ type: 'zoom', dy: z });
+          }
+        } else {
+          twoState.zoomDir = 0;
+          twoState.zoomAcc = 0;
+        }
+      } else if (twoState.gesture === 'scroll' && twoState.moved > 6 && moved > 0) {
+        // Scroll: finger movement moves the content in the same direction.
         const sx = -ddx * sens * inv;
         const sy = -ddy * sens * inv;
         scrollAccX += sx;

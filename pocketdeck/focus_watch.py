@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from typing import Any
 
-from AppKit import NSWorkspace
 import ApplicationServices as AX
 import Quartz
 
@@ -37,6 +37,45 @@ def _element_is_editable(element: Any) -> bool:
     return _attr(element, "AXEditable") is True
 
 
+def _frontmost_pid() -> int | None:
+    """Find the frontmost app pid without relying on NSWorkspace caching.
+
+    NSWorkspace.frontmostApplication() only updates when the main thread's
+    NSRunLoop runs; the server's asyncio loop never pumps it, so a long-lived
+    process sees a frozen value. AXFrontmost reflects the live state, so probe
+    on-screen window owners for the one application whose AXFrontmost is true.
+    """
+    try:
+        windows = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID
+        )
+    except Exception:
+        windows = []
+    pids: list[int] = []
+    own_pid = os.getpid()
+    for win in windows or []:
+        try:
+            pid = int(win.get(Quartz.kCGWindowOwnerPID))
+        except (TypeError, ValueError):
+            continue
+        if pid == own_pid or pid in pids:
+            continue
+        pids.append(pid)
+    for pid in pids:
+        try:
+            app = AX.AXUIElementCreateApplication(pid)
+            try:
+                AX.AXUIElementSetMessagingTimeout(app, 0.12)
+            except Exception:
+                pass
+            err, front = AX.AXUIElementCopyAttributeValue(app, "AXFrontmost", None)
+            if err == 0 and front:
+                return pid
+        except Exception:
+            continue
+    return None
+
+
 def focused_editable(pid: int | None = None) -> tuple[int, Any] | None:
     """Return (pid, focused AX element) if it is a text input.
 
@@ -49,10 +88,9 @@ def focused_editable(pid: int | None = None) -> tuple[int, Any] | None:
         return None
     try:
         if pid is None:
-            app = NSWorkspace.sharedWorkspace().frontmostApplication()
-            if app is None:
+            pid = _frontmost_pid()
+            if pid is None:
                 return None
-            pid = int(app.processIdentifier())
         ax_app = AX.AXUIElementCreateApplication(pid)
         try:
             AX.AXUIElementSetMessagingTimeout(ax_app, _AX_TIMEOUT)
