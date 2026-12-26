@@ -432,14 +432,35 @@ class InputController:
         return float(p.x), float(p.y)
 
     def _post_mouse(
-        self, etype: int, button: int, x: float, y: float, clicks: int = 1
+        self,
+        etype: int,
+        button: int,
+        x: float,
+        y: float,
+        clicks: int = 1,
+        dx: int = 0,
+        dy: int = 0,
     ) -> None:
         ev = Quartz.CGEventCreateMouseEvent(None, etype, (x, y), button)
         if etype in _CLICK_DOWN or etype in _CLICK_UP:
             Quartz.CGEventSetIntegerValueField(
                 ev, Quartz.kCGMouseEventClickState, clicks
             )
-        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+        if dx or dy:
+            # Include deltas like a real mouse; Accessibility Zoom uses them
+            # for edge panning when the magnifier is active.
+            Quartz.CGEventSetIntegerValueField(
+                ev, Quartz.kCGMouseEventDeltaX, int(dx)
+            )
+            Quartz.CGEventSetIntegerValueField(
+                ev, Quartz.kCGMouseEventDeltaY, int(dy)
+            )
+        # Post at session level: while Accessibility Zoom is active, events
+        # injected at the HID tap have their coordinates scaled around the
+        # zoom anchor, so repeated moves stall before reaching the screen
+        # edge (and drags/clicks land in the wrong place). Session events
+        # bypass that transform and use normal screen coordinates.
+        Quartz.CGEventPost(Quartz.kCGSessionEventTap, ev)
 
     def move(self, dx: float, dy: float) -> None:
         dx = max(-self.MAX_STEP, min(self.MAX_STEP, float(dx)))
@@ -457,15 +478,18 @@ class InputController:
             nx, ny = x + ix, y + iy
             if self._left_down:
                 self._post_mouse(
-                    Quartz.kCGEventLeftMouseDragged, Quartz.kCGMouseButtonLeft, nx, ny
+                    Quartz.kCGEventLeftMouseDragged, Quartz.kCGMouseButtonLeft, nx, ny,
+                    dx=ix, dy=iy,
                 )
             elif self._right_down:
                 self._post_mouse(
-                    Quartz.kCGEventRightMouseDragged, Quartz.kCGMouseButtonRight, nx, ny
+                    Quartz.kCGEventRightMouseDragged, Quartz.kCGMouseButtonRight, nx, ny,
+                    dx=ix, dy=iy,
                 )
             else:
                 self._post_mouse(
-                    Quartz.kCGEventMouseMoved, Quartz.kCGMouseButtonLeft, nx, ny
+                    Quartz.kCGEventMouseMoved, Quartz.kCGMouseButtonLeft, nx, ny,
+                    dx=ix, dy=iy,
                 )
 
     def click(self, button: str = "left", count: int = 1) -> None:
@@ -589,12 +613,46 @@ class InputController:
                 Quartz.kCGEventFlagMaskCommand
                 | Quartz.kCGEventFlagMaskAlternate
             )
-            for _ in range(abs(steps)):
-                for is_down in (True, False):
-                    ev = Quartz.CGEventCreateKeyboardEvent(None, code, is_down)
+            for i in range(abs(steps)):
+                self._send_key_events(
+                    code,
+                    flags,
+                    [MODIFIER_KEYCODES["cmd"], MODIFIER_KEYCODES["alt"]],
+                )
+                if i + 1 < abs(steps):
+                    time.sleep(0.06)
+
+    def _send_key_events(
+        self, code: int, flags: int, mod_codes: list[int]
+    ) -> None:
+        """Post a key chord with real modifier down/up (lock must be held)."""
+        # Press real modifier keys so the system tracks their state, then
+        # release them explicitly afterwards (setting only event flags can
+        # leave e.g. Control visually stuck, turning later clicks into
+        # Control-click = right click, and can make chords flaky).
+        # Arrow-key symbolic hotkeys (Mission Control / spaces) are
+        # registered with the secondary-Fn flag set by macOS.
+        if code in (123, 124, 125, 126):
+            flags |= Quartz.kCGEventFlagMaskSecondaryFn
+        for mc in mod_codes:
+            ev = Quartz.CGEventCreateKeyboardEvent(None, mc, True)
+            if flags:
+                Quartz.CGEventSetFlags(ev, flags)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+            time.sleep(0.02)
+        try:
+            for is_down in (True, False):
+                ev = Quartz.CGEventCreateKeyboardEvent(None, code, is_down)
+                if flags:
                     Quartz.CGEventSetFlags(ev, flags)
-                    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-                    time.sleep(0.025)
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+                time.sleep(0.05 if is_down else 0.02)
+        finally:
+            for mc in reversed(mod_codes):
+                ev = Quartz.CGEventCreateKeyboardEvent(None, mc, False)
+                Quartz.CGEventSetFlags(ev, 0)
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+                time.sleep(0.02)
 
     # --------------------------------------------------------------- keyboard
     def key(self, combo: str) -> None:
@@ -612,33 +670,7 @@ class InputController:
             if mc is not None and mc not in mod_codes:
                 mod_codes.append(mc)
         with self._lock:
-            # Press real modifier keys so the system tracks their state, then
-            # release them explicitly afterwards (setting only event flags can
-            # leave e.g. Control visually stuck, turning later clicks into
-            # Control-click = right click).
-            # Arrow-key symbolic hotkeys (Mission Control / spaces) are
-            # registered with the secondary-Fn flag set by macOS.
-            if code in (123, 124, 125, 126):
-                flags |= Quartz.kCGEventFlagMaskSecondaryFn
-            for mc in mod_codes:
-                ev = Quartz.CGEventCreateKeyboardEvent(None, mc, True)
-                if flags:
-                    Quartz.CGEventSetFlags(ev, flags)
-                Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-                time.sleep(0.02)
-            try:
-                for is_down in (True, False):
-                    ev = Quartz.CGEventCreateKeyboardEvent(None, code, is_down)
-                    if flags:
-                        Quartz.CGEventSetFlags(ev, flags)
-                    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-                    time.sleep(0.05 if is_down else 0.02)
-            finally:
-                for mc in reversed(mod_codes):
-                    ev = Quartz.CGEventCreateKeyboardEvent(None, mc, False)
-                    Quartz.CGEventSetFlags(ev, 0)
-                    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-                    time.sleep(0.02)
+            self._send_key_events(code, flags, mod_codes)
 
     def paste(self, text: str, enter: bool = False) -> None:
         """Set clipboard, press Cmd+V, then restore the old clipboard."""

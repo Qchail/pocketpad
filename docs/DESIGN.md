@@ -62,9 +62,9 @@ Client-side batching: the touchpad only accumulates `moveX/moveY/scrollAccX/scro
 
 ## `InputController` internals
 
-* `_pending_x/_pending_y` accumulate fractional deltas; `move()` rounds and emits. If a button is held, it emits `kCGEventLeftMouseDragged` (6) / `kCGEventRightMouseDragged` (7) at the current position instead of `MouseMoved` (5), which is what drag-and-drop and text selection need.
+* `_pending_x/_pending_y` accumulate fractional deltas; `move()` rounds and emits. If a button is held, it emits `kCGEventLeftMouseDragged` (6) / `kCGEventRightMouseDragged` (7) at the current position instead of `MouseMoved` (5), which is what drag-and-drop and text selection need. Mouse events are posted at `kCGSessionEventTap` with delta fields: when macOS Accessibility Zoom is active, HID-tap coordinates are scaled around the zoom anchor (making the cursor stall before the screen edge and clicks land off-target), while session-level events use normal screen coordinates and still pan the magnified viewport at edges.
 * `click()` requests the current cursor position via `CGEventGetLocation(CGEventCreate(None))`, and posts down+up per click with `kCGMouseEventClickState` set to 1..count.
-* `key()` maps names to ANSI virtual key codes (`KEY_CODES`), splits `+` combos, posts down/up with modifier flags.
+* `key()` maps names to ANSI virtual key codes (`KEY_CODES`), splits `+` combos, and posts real modifier down/up around the key; `_send_key_events()` is shared with screen zoom so repeated hotkeys release modifiers cleanly and aren't missed.
 * `paste()` reads `pbpaste` bytes, writes text via `pbcopy`, sleeps 50 ms, then synthesizes `cmd+v`; with `enter=True` sleeps 120 ms and taps Return; a daemon thread restores old clipboard bytes after 0.6 s.
 * `accessibility_trusted()` calls `AXIsProcessTrusted` via `ctypes` on `/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices` — so `pyobjc-framework-Quartz` alone suffices (no extra ApplicationServices wheel). It is checked once in the banner and in `/healthz`.
 
