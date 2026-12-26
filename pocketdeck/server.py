@@ -25,8 +25,16 @@ log = logging.getLogger("pocketdeck")
 MAX_TEXT = 20000
 
 
+@web.middleware
+async def _static_no_cache(request: web.Request, handler):
+    resp = await handler(request)
+    if request.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 def make_app(config: Config, controller: InputController) -> web.Application:
-    app = web.Application()
+    app = web.Application(middlewares=[_static_no_cache])
     app["config"] = config
     app["controller"] = controller
     app["input_pool"] = ThreadPoolExecutor(
