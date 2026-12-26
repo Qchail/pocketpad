@@ -229,18 +229,18 @@
       longPressFired = false;
       // Second quick tap turns into double-click (if lifted) or tap-drag (if moved).
       const isSecondTap =
-        now - lastTap.time < 320 &&
-        Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 44;
+        now - lastTap.time < 400 &&
+        Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 48;
       tapCount = isSecondTap ? 2 : 1;
       pendingDrag = isSecondTap;
       clearTimeout(longPressTimer);
       if (!isSecondTap) {
         longPressTimer = setTimeout(() => {
-          if (mode === 'single' && pointers.size === 1 && !longPressFired && !dragActive && singleMoved < 14) {
+          if (mode === 'single' && pointers.size === 1 && !longPressFired && !dragActive && singleMoved < 12) {
             longPressFired = true;
             rightClick(e);
           }
-        }, 380);
+        }, 650);
       }
     } else if (pointers.size === 2) {
       clearTimeout(longPressTimer);
@@ -275,7 +275,12 @@
     p.y = e.clientY;
 
     if (mode === 'single' && pointers.size === 1) {
-      singleMoved += Math.hypot(dx, dy);
+      if (singleStart) {
+        const dist = Math.hypot(e.clientX - singleStart.x, e.clientY - singleStart.y);
+        singleMoved = Math.max(singleMoved, dist);
+      } else {
+        singleMoved += Math.hypot(dx, dy);
+      }
       if (pendingDrag && !dragActive && singleMoved > 5) {
         // second tap held and moved → drag
         pendingDrag = false;
@@ -283,7 +288,7 @@
       }
       if (dragActive) {
         queueMove(dx * settings.touchSens * 1.15, dy * settings.touchSens * 1.15);
-      } else if (singleMoved > 10) {
+      } else if (singleMoved > 12) {
         clearTimeout(longPressTimer);
         queueMove(dx * settings.touchSens, dy * settings.touchSens);
       }
@@ -396,7 +401,7 @@
       if (dragActive) {
         endDrag();
         lastTap = { time: 0, x: 0, y: 0 };
-      } else if (!longPressFired && singleStart && singleMoved < 12) {
+      } else if (!longPressFired && singleStart && singleMoved < 18) {
         if (pendingDrag && tapCount === 2) {
           // second tap lifted without moving → double click
           send({ type: 'click', button: 'left', count: 2 });
