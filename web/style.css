@@ -46,7 +46,6 @@ header {
   pointer-events: none;
 }
 header > * { pointer-events: auto; }
-.header-actions { display: flex; gap: 8px; }
 .brand {
   background: rgba(19, 26, 34, .82);
   border: 1px solid var(--line);
@@ -96,6 +95,20 @@ header > * { pointer-events: auto; }
 }
 .input-fab:active { transform: translateX(-50%) scale(.97); }
 #input-panel:not(.hidden) ~ .input-fab { display: none; }
+
+.settings-fab {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  z-index: 17;
+  width: 46px;
+  height: 46px;
+  border-radius: 23px;
+  font-size: 19px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .4);
+}
+.settings-fab:active { transform: scale(.97); }
+#input-panel:not(.hidden) ~ .settings-fab { display: none; }
 
 main { position: fixed; inset: 0; }
 
