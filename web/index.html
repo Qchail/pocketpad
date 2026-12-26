@@ -32,7 +32,7 @@
       </section>
 
       <section id="touchpad" class="touchpad" aria-label="触控板">
-        <div class="pad-hint">单指移动 · 轻点左键 · 双击双击 · 长按拖拽 · 双指滑动滚动 · 双指轻点右键</div>
+        <div class="pad-hint">单指移动/轻点左键/长按拖拽 · 双指滑动滚动/捏合缩放/轻点右键 · 三指滑动切桌面&调度中心</div>
         <div class="pad-flash" id="pad-flash"></div>
       </section>
 
@@ -74,6 +74,11 @@
           <span>触控板灵敏度</span>
           <input id="set-touch-sens" type="range" min="0.5" max="4" step="0.1">
           <output id="out-touch-sens"></output>
+        </label>
+        <label class="row">
+          <span>滚动灵敏度</span>
+          <input id="set-scroll-sens" type="range" min="0.3" max="3" step="0.1">
+          <output id="out-scroll-sens"></output>
         </label>
         <label class="row">
           <span>体感灵敏度</span>

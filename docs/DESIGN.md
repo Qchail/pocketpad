@@ -38,17 +38,19 @@ All messages are JSON objects with a `type`. Invalid JSON, oversized text (>20 0
 | `move` | `dx`, `dy` (integer px) | accumulate fractional px, post MouseMoved (or *Dragged* while a button is held) |
 | `click` | `button` (`left`/`right`), `count` (1–3) | down/up at current cursor location, click state incremented per click |
 | `down` / `up` | `button` | hold/release button (long-press drag) |
-| `scroll` | `dy`, `dx` (px) | pixel scroll; **`dy > 0` scrolls content downward**, converted to Quartz's inverted sign inside `InputController.scroll`; `dy` clamped ±2000 per event |
+| `scroll` | `dy`, `dx` (px) | pixel scroll (vertical + horizontal); **`dy > 0` scrolls content downward**, converted to Quartz's inverted sign inside `InputController.scroll`; `dy`/`dx` clamped ±2000 per event |
+| `zoom` | `dy` | Cmd+wheel pixel scroll (pinch-to-zoom); clamped ±300 |
+| `gesture` | `name` (`swipe`), `dir` (`up`/`down`/`left`/`right`) | three-finger swipe → macOS shortcuts: Ctrl+Up Mission Control, Ctrl+Down App Exposé, Ctrl+Left/Right spaces (finger left → Ctrl+Right = next space) |
 | `key` | `combo` e.g. `delete`, `enter`, `escape`, `cmd+c`, `cmd+shift+v` | synthetic key down/up with modifier flags |
 | `paste` | `text`, `enter` (bool) | snapshot clipboard → `pbcopy` → `⌘V` → (optionally `⏎` after 120 ms) → restore the previous clipboard on a 0.6 s timer |
 | `release` | — | release all held mouse buttons (sent by the server on disconnect) |
 
-Client-side batching: the touchpad only accumulates `moveX/moveY/scrollAcc`; the `requestAnimationFrame` loop flushes rounded integers. This coalesces 120 Hz touch samples into one message per frame and avoids socket backpressure on the phone.
+Client-side batching: the touchpad only accumulates `moveX/moveY/scrollAccX/scrollAccY` (+ momentum); the `requestAnimationFrame` loop flushes rounded integers. This coalesces 120 Hz touch samples into one message per frame and avoids socket backpressure on the phone.
 
 ## Phone input handling
 
 * **Pointer Events** with `pointerId` map; `touch-action: none` on the pad.
-* State machine: 1 pointer → drag/click; 1 pointer held ≥ 360 ms without moving >14 px → drag-lock (sends `down`); 2 pointers → scroll from the average y, no pointer is ever reinterpreted as a click once the second finger has moved or lifted; 2-finger quick tap (<420 ms, <12 px travel) → right click; quick single taps within 300 ms and 40 px → double click.
+* State machine: 1 pointer → drag/click; 1 pointer held ≥ 360 ms without moving >14 px → drag-lock (sends `down`); 2 pointers → centroid-based 2D scroll with momentum (v×0.94/frame) and pinch zoom (finger spread → `zoom`); 2-finger quick tap (<420 ms, <12 px travel) → right click; ≥3 pointers → swipe fires a `gesture` once the centroid travels >55 px on the dominant axis, remaining fingers are suppressed (`mode='done'`) so they never become a click/scroll; quick single taps within 300 ms and 40 px → double click. `scrollSens` (0.3–3.0, was missing from DEFAULTS → `undefined` made scroll accumulator NaN, the 2026-12-26 two-finger-scroll bug) is now in DEFAULTS and exposed in the settings sheet.
 * **Gyro:** `rotationRate.gamma` (yaw, left/right wrist rotation) → cursor X, `rotationRate.beta` (pitch, tilt) → cursor Y; dead-zone 1.2 °/s; EMA α=0.45; `px = rate × 7.5 × gyroSens × dt`. X/Y inversion switches are exposed because phone-holding orientation varies. iOS permission is requested inside the button's click handler (`DeviceMotionEvent.requestPermission`).
 * **Voice flow:** focus textarea → iOS shows keyboard → user taps its dictation mic → speaks → taps 发送. The app blurs/hides the keyboard only when the user taps 收起键盘, so the keyboard never collapses when moving between 发送 / 清空 / 删除.
 * **Wake lock:** `navigator.wakeLock.request('screen')` on load and on every visibility change / pointerdown; rejected silently if unavailable. At ~6 %/h it keeps the page alive while you're in the chair.

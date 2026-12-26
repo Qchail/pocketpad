@@ -187,6 +187,18 @@ class InputController:
                 )
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
 
+    def zoom(self, dy: float) -> None:
+        """Cmd + wheel: zooms in most macOS apps and browsers."""
+        v = max(-300, min(300, int(round(float(dy) * 2))))
+        if v == 0:
+            return
+        with self._lock:
+            ev = Quartz.CGEventCreateScrollWheelEvent(
+                None, Quartz.kCGScrollEventUnitPixel, 1, v
+            )
+            Quartz.CGEventSetFlags(ev, Quartz.kCGEventFlagMaskCommand)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+
     # --------------------------------------------------------------- keyboard
     def key(self, combo: str) -> None:
         parts = [p.strip().lower() for p in str(combo).split("+") if p.strip()]
@@ -237,6 +249,22 @@ class InputController:
 
             threading.Thread(target=restore, daemon=True).start()
 
+    # --------------------------------------------------------------- gestures
+    # Three-finger swipe directions -> default macOS shortcuts.
+    # Fingers moving left = go to next space (Space on the right) = Ctrl+Right.
+    _SWIPE_KEYS = {
+        "up": "ctrl+up",
+        "down": "ctrl+down",
+        "left": "ctrl+right",
+        "right": "ctrl+left",
+    }
+
+    def gesture(self, name: str, direction: str = "") -> None:
+        if name == "swipe":
+            combo = self._SWIPE_KEYS.get(direction)
+            if combo:
+                self.key(combo)
+
     # --------------------------------------------------------------- dispatch
     def handle(self, msg: dict) -> None:
         kind = msg.get("type")
@@ -260,6 +288,13 @@ class InputController:
                 self.scroll(float(msg.get("dy", 0)), float(msg.get("dx", 0)))
             except (TypeError, ValueError):
                 pass
+        elif kind == "zoom":
+            try:
+                self.zoom(float(msg.get("dy", 0)))
+            except (TypeError, ValueError):
+                pass
+        elif kind == "gesture":
+            self.gesture(str(msg.get("name", "")), str(msg.get("dir", "")))
         elif kind == "key":
             self.key(str(msg.get("combo", "")))
         elif kind == "paste":

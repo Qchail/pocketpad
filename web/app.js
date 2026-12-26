@@ -22,6 +22,7 @@
     gyroSens: 1.0,
     gyroInvertX: false,
     gyroInvertY: false,
+    scrollSens: 1.0,
     scrollInvert: false,
     enterAfterSend: true,
   };
@@ -86,11 +87,19 @@
   }
 
   // --------------------------------------------------- per-frame delta batch
-  let moveX = 0, moveY = 0, scrollAcc = 0;
+  let moveX = 0, moveY = 0;
+  let scrollAccX = 0, scrollAccY = 0;
+  const momentum = { x: 0, y: 0, active: false };
 
   function queueMove(dx, dy) {
     moveX += dx;
     moveY += dy;
+  }
+
+  function stopMomentum() {
+    momentum.active = false;
+    momentum.x = 0;
+    momentum.y = 0;
   }
 
   function frame(now) {
@@ -104,11 +113,20 @@
         moveY -= iy;
       }
     }
-    if (Math.abs(scrollAcc) >= 1) {
-      const v = Math.round(scrollAcc);
-      if (v) {
-        send({ type: 'scroll', dy: v });
-        scrollAcc -= v;
+    if (momentum.active) {
+      scrollAccX += momentum.x;
+      scrollAccY += momentum.y;
+      momentum.x *= 0.94;
+      momentum.y *= 0.94;
+      if (Math.hypot(momentum.x, momentum.y) < 0.15) stopMomentum();
+    }
+    if (Math.abs(scrollAccX) >= 1 || Math.abs(scrollAccY) >= 1) {
+      const sx = Math.round(scrollAccX);
+      const sy = Math.round(scrollAccY);
+      if (sx || sy) {
+        send({ type: 'scroll', dx: sx, dy: sy });
+        scrollAccX -= sx;
+        scrollAccY -= sy;
       }
     }
     requestAnimationFrame(frame);
@@ -131,29 +149,32 @@
   const pad = $('touchpad');
   const padFlash = $('pad-flash');
   const pointers = new Map();
+  let mode = 'idle'; // idle | single | two | multi | done
   let dragActive = false;
   let longPressTimer = 0;
   let longPressFired = false;
   let singleStart = null;
   let singleMoved = 0;
-  let twoFinger = null;
-  let scrollPrev = null;
+  let twoState = null;
+  let multiState = null;
   let lastTap = { time: 0, x: 0, y: 0 };
 
   const buzz = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (_) {} };
 
-  function avgY() {
-    let s = 0;
-    for (const p of pointers.values()) s += p.y;
-    return s / (pointers.size || 1);
+  function centroid() {
+    let x = 0, y = 0;
+    for (const p of pointers.values()) { x += p.x; y += p.y; }
+    const n = pointers.size || 1;
+    return { x: x / n, y: y / n };
+  }
+
+  function spread() {
+    if (pointers.size < 2) return 0;
+    const arr = [...pointers.values()];
+    return Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
   }
 
   function flashPad(kind, e) {
-    const r = pad.getBoundingClientRect();
-    if (e) {
-      padFlash.style.setProperty('--fx', `${((e.clientX - r.left) / r.width) * 100}%`);
-      padFlash.style.setProperty('--fy', `${((e.clientY - r.top) / r.height) * 100}%`);
-    }
     padFlash.style.setProperty('--fx', '50%');
     padFlash.style.setProperty('--fy', '50%');
     padFlash.classList.toggle('on', kind !== 'none');
@@ -175,30 +196,54 @@
     pad.classList.remove('dragging');
   }
 
+  function resetTouch() {
+    clearTimeout(longPressTimer);
+    mode = 'idle';
+    singleStart = null;
+    singleMoved = 0;
+    twoState = null;
+    multiState = null;
+    longPressFired = false;
+  }
+
   pad.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     try { pad.setPointerCapture(e.pointerId); } catch (_) {}
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY });
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     keepAwake();
+    stopMomentum();
+    const now = performance.now();
 
     if (pointers.size === 1) {
-      singleStart = { x: e.clientX, y: e.clientY, time: performance.now() };
+      mode = 'single';
+      singleStart = { x: e.clientX, y: e.clientY, time: now };
       singleMoved = 0;
       longPressFired = false;
-      twoFinger = null;
-      scrollPrev = null;
       clearTimeout(longPressTimer);
       longPressTimer = setTimeout(() => {
-        if (pointers.size === 1 && !longPressFired && !dragActive && singleMoved < 14) {
+        if (mode === 'single' && pointers.size === 1 && !longPressFired && !dragActive && singleMoved < 14) {
           beginDrag();
         }
       }, 360);
     } else if (pointers.size === 2) {
       clearTimeout(longPressTimer);
       endDrag();
-      twoFinger = { startTime: performance.now(), moved: 0, lifted: false };
-      scrollPrev = avgY();
+      mode = 'two';
+      const c = centroid();
+      twoState = {
+        startTime: now,
+        lastX: c.x, lastY: c.y, lastT: now,
+        moved: 0, zoomAcc: 0,
+        lastSpread: spread(),
+        vx: 0, vy: 0,
+      };
+    } else {
+      clearTimeout(longPressTimer);
+      endDrag();
+      mode = 'multi';
+      const c = centroid();
+      multiState = { sx: c.x, sy: c.y, startTime: now, fired: false };
     }
   });
 
@@ -211,7 +256,7 @@
     p.x = e.clientX;
     p.y = e.clientY;
 
-    if (pointers.size === 1) {
+    if (mode === 'single' && pointers.size === 1) {
       singleMoved += Math.hypot(dx, dy);
       if (dragActive) {
         queueMove(dx * settings.touchSens * 1.15, dy * settings.touchSens * 1.15);
@@ -219,42 +264,121 @@
         clearTimeout(longPressTimer);
         queueMove(dx * settings.touchSens, dy * settings.touchSens);
       }
-    } else if (pointers.size === 2 && !dragActive && twoFinger) {
-      const avg = avgY();
-      if (scrollPrev !== null) {
-        const d = avg - scrollPrev;
-        twoFinger.moved += Math.abs(d);
-        if (twoFinger.moved > 8) {
-          // finger up (d < 0) => scroll down (positive dy sent to server)
-          scrollAcc += (-d) * settings.scrollSens * 2 * (settings.scrollInvert ? -1 : 1);
+      return;
+    }
+
+    if (mode === 'two' && pointers.size === 2 && twoState) {
+      const c = centroid();
+      const now = performance.now();
+      const ddx = c.x - twoState.lastX;
+      const ddy = c.y - twoState.lastY;
+      const dt = Math.max(now - twoState.lastT, 4);
+      const moved = Math.hypot(ddx, ddy);
+      twoState.moved = Math.max(twoState.moved, 0) + moved;
+
+      const inv = settings.scrollInvert ? -1 : 1;
+      const sens = Number(settings.scrollSens) || 1;
+
+      // Pinch: change in finger spread zooms (Cmd + wheel on the Mac).
+      const sp = spread();
+      const dSpread = sp - twoState.lastSpread;
+      twoState.lastSpread = sp;
+      if (Math.abs(dSpread) > 0.8 && Math.abs(dSpread) > moved * 0.9) {
+        twoState.zoomAcc += dSpread;
+        if (Math.abs(twoState.zoomAcc) >= 4) {
+          const z = Math.round(twoState.zoomAcc);
+          twoState.zoomAcc -= z;
+          send({ type: 'zoom', dy: z * (settings.scrollInvert ? -1 : 1) });
         }
       }
-      scrollPrev = avg;
+
+      // Scroll: finger movement moves the content in the same direction.
+      if (twoState.moved > 6 && moved > 0) {
+        const sx = -ddx * sens * inv;
+        const sy = -ddy * sens * inv;
+        scrollAccX += sx;
+        scrollAccY += sy;
+        twoState.vx = 0.6 * twoState.vx + 0.4 * (sx / dt);
+        twoState.vy = 0.6 * twoState.vy + 0.4 * (sy / dt);
+      }
+      twoState.lastX = c.x;
+      twoState.lastY = c.y;
+      twoState.lastT = now;
+      return;
+    }
+
+    if (mode === 'multi' && pointers.size >= 3 && multiState) {
+      const c = centroid();
+      const mx = c.x - multiState.sx;
+      const my = c.y - multiState.sy;
+      if (!multiState.fired && Math.hypot(mx, my) > 55) {
+        let dir;
+        if (Math.abs(mx) > Math.abs(my)) dir = mx > 0 ? 'right' : 'left';
+        else dir = my > 0 ? 'down' : 'up';
+        send({ type: 'gesture', name: 'swipe', dir });
+        multiState.fired = true;
+        flashPad('left', e);
+        buzz();
+      }
     }
   });
+
+  function startMomentum(st) {
+    const vx = Math.max(-60, Math.min(60, st.vx * 16));
+    const vy = Math.max(-60, Math.min(60, st.vy * 16));
+    if (Math.hypot(vx, vy) < 0.5) return;
+    momentum.x = vx;
+    momentum.y = vy;
+    momentum.active = true;
+  }
 
   function onPointerEnd(e) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
+    const now = performance.now();
+    const cancelled = e.type === 'pointercancel';
 
-    if (pointers.size === 1) {
-      // one finger lifted while another remains: never treat the rest as a tap
-      scrollPrev = null;
-      if (twoFinger) twoFinger.lifted = true;
+    if (mode === 'done') {
+      if (pointers.size === 0) resetTouch();
       return;
     }
-    if (pointers.size > 0) return;
 
-    clearTimeout(longPressTimer);
-    const now = performance.now();
-    if (dragActive) {
-      endDrag();
-    } else if (e.type !== 'pointercancel' && singleStart) {
-      if (twoFinger && !twoFinger.lifted && now - twoFinger.startTime < 420 && twoFinger.moved < 12) {
-        send({ type: 'click', button: 'right' });
-        flashPad('right', e);
-        buzz();
-      } else if (!twoFinger && now - singleStart.time < 320 && singleMoved < 12 && !longPressFired) {
+    if (mode === 'multi') {
+      if (pointers.size === 0) {
+        resetTouch();
+      } else if (pointers.size < 3) {
+        // Remaining fingers must not turn into scroll/right-click.
+        mode = 'done';
+        multiState = null;
+      }
+      return;
+    }
+
+    if (mode === 'two') {
+      if (pointers.size > 0) return; // wait for all fingers to lift
+      if (twoState) {
+        if (!cancelled && now - twoState.startTime < 420 && twoState.moved < 10) {
+          send({ type: 'click', button: 'right' });
+          flashPad('right', e);
+          buzz();
+        } else if (!cancelled) {
+          startMomentum(twoState);
+        }
+      }
+      resetTouch();
+      return;
+    }
+
+    if (mode === 'single') {
+      clearTimeout(longPressTimer);
+      if (cancelled) {
+        if (dragActive) endDrag();
+        resetTouch();
+        return;
+      }
+      if (dragActive) {
+        endDrag();
+      } else if (singleStart && singleMoved < 12 && !longPressFired && now - singleStart.time < 320) {
         const isDouble =
           now - lastTap.time < 300 &&
           Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40;
@@ -268,11 +392,9 @@
         flashPad('left', e);
         buzz();
       }
+      resetTouch();
+      return;
     }
-    singleStart = null;
-    twoFinger = null;
-    scrollPrev = null;
-    longPressFired = false;
   }
 
   pad.addEventListener('pointerup', onPointerEnd);
@@ -444,6 +566,8 @@
   function syncSettingsUI() {
     $('set-touch-sens').value = settings.touchSens;
     $('out-touch-sens').textContent = Number(settings.touchSens).toFixed(1);
+    $('set-scroll-sens').value = settings.scrollSens;
+    $('out-scroll-sens').textContent = Number(settings.scrollSens).toFixed(1);
     $('set-gyro-sens').value = settings.gyroSens;
     $('out-gyro-sens').textContent = Number(settings.gyroSens).toFixed(1);
     $('set-gyro-invert-x').checked = !!settings.gyroInvertX;
@@ -465,6 +589,11 @@
   $('set-touch-sens').addEventListener('input', (e) => {
     settings.touchSens = parseFloat(e.target.value);
     $('out-touch-sens').textContent = settings.touchSens.toFixed(1);
+    saveSettings();
+  });
+  $('set-scroll-sens').addEventListener('input', (e) => {
+    settings.scrollSens = parseFloat(e.target.value);
+    $('out-scroll-sens').textContent = settings.scrollSens.toFixed(1);
     saveSettings();
   });
   $('set-gyro-sens').addEventListener('input', (e) => {
