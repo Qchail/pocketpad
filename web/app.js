@@ -624,8 +624,11 @@
     inputPanel.classList.add('hidden');
   }
   $('btn-input').addEventListener('click', () => {
-    if (inputPanel.classList.contains('hidden')) openInputPanel();
-    else closeInputPanel();
+    if (inputPanel.classList.contains('hidden')) {
+      openInputPanel();
+      // Focus inside the click gesture so iOS raises the keyboard immediately.
+      focusDraft();
+    } else closeInputPanel();
   });
   $('btn-close-input').addEventListener('click', closeInputPanel);
 
