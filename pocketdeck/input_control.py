@@ -408,6 +408,9 @@ class InputController:
     # this scale from phone-pinch CSS-pixel spread.
     SCREEN_ZOOM_DELTA_PER_PX = 0.5
     SCREEN_ZOOM_DELTA_LIMIT = 8
+    # Screen-edge inset (points) where the pointer pauses while panning a
+    # zoomed viewport, so it stays visible instead of hiding at the bezel.
+    ZOOM_EDGE_MARGIN = 40.0
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -671,11 +674,18 @@ class InputController:
 
         x_max = bx + bw - 1.0
         y_max = by + bh - 1.0
+        # Keep the pointer visibly inside the display while it is pinning at
+        # an edge to pan the zoomed viewport; otherwise it disappears right at
+        # the bezel and the user loses track of where the cursor is.
+        margin_x = min(self.ZOOM_EDGE_MARGIN, bw / 4.0)
+        margin_y = min(self.ZOOM_EDGE_MARGIN, bh / 4.0)
         nx, nox, x_changed = self._pan_axis(
-            "x", ox, float(min_ox), float(max_ox), bx, x_max, x, ix, factor
+            "x", ox, float(min_ox), float(max_ox),
+            bx + margin_x, x_max - margin_x, x, ix, factor
         )
         ny, noy, y_changed = self._pan_axis(
-            "y", oy, float(min_oy), float(max_oy), by, y_max, y, iy, factor
+            "y", oy, float(min_oy), float(max_oy),
+            by + margin_y, y_max - margin_y, y, iy, factor
         )
         if x_changed or y_changed:
             _AccessibilityZoom.set_origin(did, nox, noy, factor)
