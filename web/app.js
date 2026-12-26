@@ -73,6 +73,7 @@
     scrollSens: 1.0,
     scrollInvert: false,
     enterAfterSend: true,
+    autoOpenInput: true,
   };
   const settings = { ...DEFAULTS };
   try {
@@ -150,6 +151,12 @@
       try {
         const m = JSON.parse(e.data);
         if (m.type === 'pong') lastPong = Date.now();
+        if (m.type === 'focus_input' && settings.autoOpenInput) {
+          if (inputPanel.classList.contains('hidden')) {
+            openInputPanel();
+            focusDraft();
+          }
+        }
       } catch (_) {}
     };
   }
@@ -800,6 +807,7 @@
     $('out-scroll-sens').textContent = Number(settings.scrollSens).toFixed(1);
     $('set-scroll-invert').checked = !!settings.scrollInvert;
     $('set-enter').checked = !!settings.enterAfterSend;
+    $('set-auto-input').checked = !!settings.autoOpenInput;
     updateSendLabel();
   }
 
@@ -830,6 +838,10 @@
     settings.enterAfterSend = e.target.checked;
     saveSettings();
     updateSendLabel();
+  });
+  $('set-auto-input').addEventListener('change', (e) => {
+    settings.autoOpenInput = e.target.checked;
+    saveSettings();
   });
 
   // -------------------------------------------------------------------- start

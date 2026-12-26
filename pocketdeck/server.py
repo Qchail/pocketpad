@@ -19,6 +19,7 @@ from aiohttp import WSMsgType, web
 from . import __version__
 from .certs import ensure_cert, local_ipv4_addresses
 from .config import Config
+from .focus_watch import focused_editable
 from .input_control import InputController, accessibility_trusted
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -46,16 +47,54 @@ def make_app(config: Config, controller: InputController) -> web.Application:
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/debug", debug_events)
     app["debug_events"] = deque(maxlen=200)
+    app["ws_clients"] = set()
     app.router.add_get("/ca.pem", ca_cert)
     app.router.add_get("/ca.mobileconfig", ca_mobileconfig)
     app.router.add_get("/ws", websocket)
     app.router.add_static("/static", WEB_DIR, show_index=False)
+    app.on_startup.append(_on_startup)
     app.on_shutdown.append(_on_shutdown)
     return app
 
 
+async def _on_startup(app: web.Application) -> None:
+    app["focus_task"] = asyncio.create_task(_focus_watch_loop(app))
+
+
 async def _on_shutdown(app: web.Application) -> None:
+    task = app.get("focus_task")
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):
+            pass
     app["input_pool"].shutdown(wait=False, cancel_futures=True)
+
+
+async def _focus_watch_loop(app: web.Application) -> None:
+    """Notify connected phones when focus enters a text input."""
+    last: tuple[int, object] | None = None
+    while True:
+        try:
+            hit = await asyncio.to_thread(focused_editable)
+        except Exception:
+            hit = None
+        if hit is None:
+            last = None
+        else:
+            pid, element = hit
+            if last is None or pid != last[0] or element != last[1]:
+                last = (pid, element)
+                clients = [c for c in list(app["ws_clients"]) if not c.closed]
+                if clients:
+                    log.info("text input focused in pid %s; notifying %d phone(s)", pid, len(clients))
+                    for client in clients:
+                        try:
+                            await asyncio.wait_for(client.send_json({"type": "focus_input"}), 1.0)
+                        except Exception:
+                            pass
+        await asyncio.sleep(0.2)
 
 
 async def index(request: web.Request) -> web.StreamResponse:
@@ -162,6 +201,8 @@ async def websocket(request: web.Request) -> web.StreamResponse:
 
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=64 * 1024)
     await ws.prepare(request)
+    clients = request.app["ws_clients"]
+    clients.add(ws)
     controller: InputController = request.app["controller"]
     pool: ThreadPoolExecutor = request.app["input_pool"]
     loop = asyncio.get_running_loop()
@@ -191,6 +232,7 @@ async def websocket(request: web.Request) -> web.StreamResponse:
                     continue
             await loop.run_in_executor(pool, controller.handle, data)
     finally:
+        clients.discard(ws)
         await loop.run_in_executor(pool, controller.release_all)
         log.info("phone disconnected")
     return ws

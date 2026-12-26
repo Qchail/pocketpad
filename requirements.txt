@@ -1,3 +1,4 @@
 aiohttp>=3.9
 pyobjc-framework-Quartz>=10.0
 segno>=1.6
+pyobjc-framework-ApplicationServices>=10.0
