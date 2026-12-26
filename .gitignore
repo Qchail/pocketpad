@@ -5,3 +5,5 @@ __pycache__/
 *.pem
 cert-meta.json
 state.json
+.dockswipe_helper
+.dockswipe_helper.tmp*

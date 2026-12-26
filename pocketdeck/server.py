@@ -181,8 +181,10 @@ async def websocket(request: web.Request) -> web.StreamResponse:
                 await ws.send_json({"type": "pong", "t": data.get("t")})
                 continue
             if kind in ("click", "gesture", "zoom", "debug", "key", "paste"):
-                events = request.app["debug_events"]
-                events.append({"t": round(time.time() % 10000, 2), "kind": kind, **{k: v for k, v in data.items() if k != "type"}})
+                # Continuous swipe progress updates would flood the debug ring.
+                if not (kind == "gesture" and data.get("phase") == "changed"):
+                    events = request.app["debug_events"]
+                    events.append({"t": round(time.time() % 10000, 2), "kind": kind, **{k: v for k, v in data.items() if k != "type"}})
             if kind == "paste":
                 text = data.get("text", "")
                 if not isinstance(text, str) or not text or len(text) > MAX_TEXT:

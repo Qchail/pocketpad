@@ -19,6 +19,24 @@ for arg in "$@"; do
   esac
 done
 
+build_dock_swipe_helper() {
+  local src="$ROOT/pocketdeck/dockswipe_helper.m"
+  local bin="$ROOT/pocketdeck/.dockswipe_helper"
+  [ -f "$src" ] || return 0
+  if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
+    local tmp="${bin}.tmp.$$"
+    if clang -O2 -fobjc-arc \
+      -framework Foundation -framework ApplicationServices -framework CoreGraphics \
+      -o "$tmp" "$src" 2>/dev/null; then
+      mv -f "$tmp" "$bin"
+    else
+      rm -f "$tmp"
+      echo "[pocketdeck] 警告：原生滑动手势辅助程序编译失败，将退回普通切换"
+    fi
+  fi
+}
+build_dock_swipe_helper
+
 STAMP="$(mktemp "${TMPDIR:-/tmp}/pocketdeck-stamp.XXXXXX")"
 CHILD=""
 cleanup() {
@@ -37,9 +55,11 @@ while true; do
   CHILD=$!
   while kill -0 "$CHILD" 2>/dev/null; do
     sleep 0.4
-    if find "$ROOT/pocketdeck" -type f -name '*.py' -newer "$STAMP" | grep -q .; then
+    if [ "$ROOT/pocketdeck/dockswipe_helper.m" -nt "$STAMP" ] || \
+       find "$ROOT/pocketdeck" -type f -name '*.py' -newer "$STAMP" | grep -q .; then
       echo ""
       echo "🔄 检测到后端代码更新，自动重启（令牌不变，手机无需重新扫码）"
+      build_dock_swipe_helper
       kill -TERM "$CHILD" 2>/dev/null || true
       wait "$CHILD" 2>/dev/null || true
       CHILD=""

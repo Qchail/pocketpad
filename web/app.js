@@ -172,6 +172,34 @@
     return Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
   }
 
+  function spreadFromCentroid() {
+    if (pointers.size < 2) return 0;
+    const c = centroid();
+    let total = 0;
+    for (const p of pointers.values()) total += Math.hypot(p.x - c.x, p.y - c.y);
+    return total / pointers.size;
+  }
+
+  function blurEditable() {
+    const el = document.activeElement;
+    if (el && el !== document.body && typeof el.blur === 'function') {
+      try { el.blur(); } catch (_) {}
+    }
+  }
+
+  // iOS Safari treats a 3-finger swipe as system Undo/Redo. Blur any focused
+  // text field as soon as a multi-finger touch begins so that gesture has no
+  // editable target and the 撤销/重做 banner does not appear over the pad.
+  window.addEventListener('touchstart', (e) => {
+    if (e.touches.length >= 3) blurEditable();
+  }, { capture: true, passive: true });
+  document.addEventListener('beforeinput', (e) => {
+    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+      e.preventDefault();
+      blurEditable();
+    }
+  }, true);
+
   function flashPad(kind, e) {
     padFlash.style.setProperty('--fx', '50%');
     padFlash.style.setProperty('--fy', '50%');
@@ -259,9 +287,19 @@
       clearTimeout(longPressTimer);
       pendingDrag = false;
       endDrag();
-      mode = 'multi';
-      const c = centroid();
-      multiState = { sx: c.x, sy: c.y, startTime: now, fired: false };
+      blurEditable();
+      // Keep an in-progress swipe intact if another finger lands mid-gesture.
+      if (!(mode === 'multi' && multiState && (multiState.active || multiState.fired))) {
+        mode = 'multi';
+        const c = centroid();
+        multiState = {
+          sx: c.x, sy: c.y, startTime: now, fired: false,
+          axis: null, active: false, progress: 0, lastSent: 0,
+          pxPerSpace: Math.max(100, Math.min(170, window.innerWidth * 0.32)),
+          lastX: c.x, lastY: c.y, lastT: now, vx: 0, vy: 0,
+          spread0: spreadFromCentroid(), pinchFired: false, pinchArmed: false,
+        };
+      }
     }
   });
 
@@ -337,17 +375,77 @@
 
     if (mode === 'multi' && pointers.size >= 3 && multiState) {
       const c = centroid();
+      const now = performance.now();
       const mx = c.x - multiState.sx;
       const my = c.y - multiState.sy;
-      if (!multiState.fired && Math.hypot(mx, my) > 40) {
-        let dir;
-        if (Math.abs(mx) > Math.abs(my)) dir = mx > 0 ? 'right' : 'left';
-        else dir = my > 0 ? 'down' : 'up';
-        send({ type: 'gesture', name: 'swipe', dir });
-        multiState.fired = true;
-        flashPad('left', e);
-        buzz();
+      const dt = Math.max(4, Math.min(80, now - multiState.lastT));
+
+      if (multiState.pinchFired) return;
+
+      // Four-finger pinch inward → Launchpad / Applications (macOS default).
+      if (pointers.size >= 4 && !multiState.active && !multiState.fired && multiState.spread0 > 10) {
+        const sp = spreadFromCentroid();
+        const shrink = multiState.spread0 - sp;
+        const ratio = sp / multiState.spread0;
+        if (ratio < 0.88 && shrink > 8) multiState.pinchArmed = true;
+        if (multiState.pinchArmed && (ratio < 0.70 || shrink > 20)) {
+          multiState.pinchFired = true;
+          send({ type: 'gesture', name: 'pinch', dir: 'in' });
+          flashPad('left', e);
+          buzz();
+          return;
+        }
+        if (multiState.pinchArmed) {
+          // Hold off horizontal/vertical swipe while fingers are pinching.
+          multiState.lastX = c.x;
+          multiState.lastY = c.y;
+          multiState.lastT = now;
+          return;
+        }
       }
+
+      if (multiState.axis === null && Math.hypot(mx, my) > 8) {
+        if (Math.abs(mx) >= Math.abs(my)) {
+          // Horizontal: drive macOS Dock swipe continuously so the desktop
+          // slides with the fingers and snaps back / completes on release.
+          multiState.axis = 'x';
+          multiState.active = true;
+          multiState.progress = mx / multiState.pxPerSpace;
+          multiState.lastSent = multiState.progress;
+          send({
+            type: 'gesture', name: 'swipe', phase: 'begin', axis: 'x',
+            dir: mx > 0 ? 'right' : 'left', progress: multiState.progress,
+          });
+          flashPad('left', e);
+          buzz();
+        } else {
+          multiState.axis = 'y';
+        }
+      }
+
+      if (multiState.axis === 'y') {
+        if (!multiState.fired && Math.hypot(mx, my) > 40) {
+          const dir = my > 0 ? 'down' : 'up';
+          send({ type: 'gesture', name: 'swipe', dir });
+          multiState.fired = true;
+          flashPad('left', e);
+          buzz();
+        }
+      } else if (multiState.axis === 'x' && multiState.active) {
+        const p = mx / multiState.pxPerSpace;
+        const vNow = ((c.x - multiState.lastX) / multiState.pxPerSpace) / (dt / 1000);
+        multiState.vx = multiState.vx * 0.6 + vNow * 0.4;
+        multiState.progress = p;
+        if (Math.abs(p - multiState.lastSent) > 0.002) {
+          send({
+            type: 'gesture', name: 'swipe', phase: 'changed', axis: 'x', progress: p,
+          });
+          multiState.lastSent = p;
+        }
+      }
+      multiState.lastX = c.x;
+      multiState.lastY = c.y;
+      multiState.lastT = now;
     }
   });
 
@@ -372,10 +470,21 @@
     }
 
     if (mode === 'multi') {
+      if (multiState && multiState.active) {
+        const stale = now - multiState.lastT > 120;
+        const vel = stale ? 0 : multiState.vx;
+        send({
+          type: 'gesture', name: 'swipe',
+          phase: cancelled ? 'cancel' : 'end', axis: 'x',
+          progress: multiState.progress, vel,
+        });
+        multiState.active = false;
+      }
       if (pointers.size === 0) {
         resetTouch();
-      } else if (pointers.size < 3) {
-        // Remaining fingers must not turn into scroll/right-click.
+      } else {
+        // The centroid changes when any finger lifts; finish this gesture so
+        // remaining fingers cannot turn into scroll/right-click or jump the swipe.
         mode = 'done';
         multiState = null;
       }

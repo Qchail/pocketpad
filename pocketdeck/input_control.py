@@ -3,12 +3,58 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import plistlib
+import shutil
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import Quartz
+
+log = logging.getLogger("pocketdeck")
+
+_HELPER_SRC = Path(__file__).with_name("dockswipe_helper.m")
+_HELPER_BIN = Path(__file__).with_name(".dockswipe_helper")
+_helper_lock = threading.Lock()
+
+
+def _ensure_dock_swipe_helper() -> Path | None:
+    """Compile the native Dock-swipe helper once (and when its source changes)."""
+    with _helper_lock:
+        try:
+            if (
+                _HELPER_BIN.exists()
+                and _HELPER_BIN.stat().st_mtime >= _HELPER_SRC.stat().st_mtime
+            ):
+                return _HELPER_BIN
+            clang = shutil.which("clang") or "/usr/bin/clang"
+            tmp = _HELPER_BIN.with_name(_HELPER_BIN.name + ".tmp")
+            res = subprocess.run(
+                [
+                    clang, "-O2", "-fobjc-arc",
+                    "-framework", "Foundation",
+                    "-framework", "ApplicationServices",
+                    "-framework", "CoreGraphics",
+                    "-o", str(tmp), str(_HELPER_SRC),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if res.returncode != 0:
+                log.warning("dockswipe helper build failed: %s", res.stderr.strip())
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+                return None
+            tmp.replace(_HELPER_BIN)
+            return _HELPER_BIN
+        except Exception as exc:
+            log.warning("dockswipe helper unavailable: %s", exc)
+            return None
 
 KEY_CODES = {
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
@@ -243,6 +289,9 @@ class InputController:
         self._pending_y = 0.0
         self._left_down = False
         self._right_down = False
+        self._swipe_proc: subprocess.Popen | None = None
+        self._swipe_progress = 0.0
+        self._swipe_native = False
         # Clear any modifier state left behind by a previous process/gesture.
         self._clear_modifiers()
 
@@ -255,6 +304,97 @@ class InputController:
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
             except Exception:
                 pass
+
+    # ------------------------------------------------------------ dock swipe
+    @staticmethod
+    def _reap_swipe_proc(proc: subprocess.Popen) -> None:
+        try:
+            proc.wait(timeout=2.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+    def _swipe_begin(self, axis: str, progress: float) -> None:
+        """Start a live, trackpad-style Dock swipe animation."""
+        self._swipe_cancel()
+        self._swipe_progress = float(progress)
+        self._swipe_native = False
+        binary = _ensure_dock_swipe_helper()
+        if not binary:
+            return
+        try:
+            proc = subprocess.Popen(
+                [str(binary)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                bufsize=1,
+            )
+        except Exception as exc:
+            log.warning("failed to start dockswipe helper: %s", exc)
+            return
+        try:
+            if proc.stdin is None:
+                raise RuntimeError("no stdin")
+            proc.stdin.write(f"begin {axis} {self._swipe_progress:.4f}\n")
+            proc.stdin.flush()
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return
+        self._swipe_proc = proc
+        self._swipe_native = True
+
+    def _swipe_changed(self, progress: float) -> None:
+        self._swipe_progress = float(progress)
+        proc = self._swipe_proc
+        if not proc or proc.poll() is not None or proc.stdin is None:
+            return
+        try:
+            proc.stdin.write(f"changed {self._swipe_progress:.4f}\n")
+            proc.stdin.flush()
+        except Exception:
+            self._swipe_proc = None
+            self._reap_swipe_proc(proc)
+
+    def _swipe_finish(
+        self, progress: float, cancel: bool = False, velocity: float = 0.0
+    ) -> None:
+        self._swipe_progress = float(progress)
+        proc = self._swipe_proc
+        native = self._swipe_native
+        self._swipe_proc = None
+        self._swipe_native = False
+        if proc is None:
+            # Native helper unavailable: fall back to an instant Space switch
+            # only when the user completed a swipe (better than nothing).
+            if not cancel and not native:
+                direction = "right" if self._swipe_progress > 0 else "left"
+                if abs(self._swipe_progress) >= 1.0:
+                    _SpaceSwitcher.switch(direction)
+            return
+        try:
+            if proc.stdin is not None and proc.poll() is None:
+                cmd = "cancel" if cancel else "end"
+                proc.stdin.write(
+                    f"{cmd} {self._swipe_progress:.4f} {float(velocity):.3f}\n"
+                )
+                proc.stdin.flush()
+                proc.stdin.close()
+        except Exception:
+            pass
+        threading.Thread(
+            target=self._reap_swipe_proc, args=(proc,), daemon=True
+        ).start()
+
+    def _swipe_cancel(self) -> None:
+        if self._swipe_proc is not None:
+            self._swipe_finish(self._swipe_progress, cancel=True, velocity=0.0)
 
     # ------------------------------------------------------------------ mouse
     def _position(self) -> tuple[float, float]:
@@ -346,6 +486,7 @@ class InputController:
                 )
 
     def release_all(self) -> None:
+        self._swipe_cancel()
         with self._lock:
             x, y = self._position()
             if self._left_down:
@@ -476,14 +617,100 @@ class InputController:
         "right": "ctrl+left",
     }
 
-    def gesture(self, name: str, direction: str = "") -> None:
-        if name == "swipe":
-            if direction in ("left", "right"):
-                _SpaceSwitcher.switch(direction)
+    def launchpad(self) -> None:
+        """Toggle the macOS Launchpad / Applications browser.
+
+        On macOS 26/27 Launchpad is an overlay hosted by the system; the only
+        supported entry point is the private CoreDock notification sent by the
+        small ``/System/Applications/Apps.app`` trampoline.  Launching that
+        binary (or sending the notification directly) toggles the overlay
+        without leaving a visible application process behind.
+        """
+        try:
+            cf = ctypes.CDLL(
+                "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+            )
+            appsvc = ctypes.CDLL(
+                "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+            )
+            cf.CFStringCreateWithCString.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32
+            ]
+            cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+            cf.CFRelease.argtypes = [ctypes.c_void_p]
+            appsvc.CoreDockSendNotification.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            appsvc.CoreDockSendNotification.restype = None
+            ref = cf.CFStringCreateWithCString(
+                None, b"com.apple.launchpad.toggle", 0x08000100
+            )
+            if ref:
+                try:
+                    appsvc.CoreDockSendNotification(ref, 0)
+                finally:
+                    cf.CFRelease(ref)
                 return
-            combo = self._SWIPE_KEYS.get(direction)
-            if combo:
-                self.key(combo)
+        except Exception:
+            log.exception("CoreDock launchpad notification failed")
+
+        apps = Path("/System/Applications/Apps.app/Contents/MacOS/Apps")
+        if apps.exists():
+            try:
+                subprocess.run([str(apps)], capture_output=True, timeout=2)
+                return
+            except Exception:
+                log.exception("Apps.app launchpad trampoline failed")
+
+        for bundle in ("com.apple.apps.launcher", "com.apple.launchpad.launcher"):
+            try:
+                r = subprocess.run(
+                    ["/usr/bin/open", "-b", bundle],
+                    capture_output=True, timeout=3,
+                )
+            except Exception:
+                continue
+            if r.returncode == 0:
+                return
+
+    def gesture(
+        self,
+        name: str,
+        direction: str = "",
+        phase: str = "",
+        axis: str = "",
+        progress: object = None,
+        velocity: object = None,
+    ) -> None:
+        if name == "pinch":
+            if direction in ("in", "pinch", "close", ""):
+                self.launchpad()
+            return
+        if name != "swipe":
+            return
+        if phase in ("begin", "changed", "end", "cancel") and progress is not None:
+            try:
+                p = float(progress)
+            except (TypeError, ValueError):
+                p = 0.0
+            try:
+                v = float(velocity) if velocity is not None else 0.0
+            except (TypeError, ValueError):
+                v = 0.0
+            if phase == "begin":
+                ax = "v" if axis in ("y", "v", "vertical") else "h"
+                self._swipe_begin(ax, p)
+            elif phase == "changed":
+                self._swipe_changed(p)
+            elif phase == "end":
+                self._swipe_finish(p, cancel=False, velocity=v)
+            else:
+                self._swipe_finish(p, cancel=True, velocity=0.0)
+            return
+        if direction in ("left", "right"):
+            _SpaceSwitcher.switch(direction)
+            return
+        combo = self._SWIPE_KEYS.get(direction)
+        if combo:
+            self.key(combo)
 
     # --------------------------------------------------------------- dispatch
     def handle(self, msg: dict) -> None:
@@ -514,7 +741,14 @@ class InputController:
             except (TypeError, ValueError):
                 pass
         elif kind == "gesture":
-            self.gesture(str(msg.get("name", "")), str(msg.get("dir", "")))
+            self.gesture(
+                str(msg.get("name", "")),
+                str(msg.get("dir", "")),
+                str(msg.get("phase", "")),
+                str(msg.get("axis", "")),
+                msg.get("progress"),
+                msg.get("vel"),
+            )
         elif kind == "key":
             self.key(str(msg.get("combo", "")))
         elif kind == "paste":
