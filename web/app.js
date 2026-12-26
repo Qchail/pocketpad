@@ -34,6 +34,9 @@
   let wsReady = false;
   let retryMs = 400;
   let failCount = 0;
+  let reconnectTimer = 0;
+  let lastPong = 0;
+  let probeSeq = 0;
 
   function setConnected(on) {
     wsReady = on;
@@ -45,39 +48,80 @@
     $('pair-warning').classList.remove('hidden');
   }
 
-  function connect() {
+  function scheduleReconnect() {
+    clearTimeout(reconnectTimer);
+    const delay = retryMs;
+    retryMs = Math.min(retryMs * 1.6, 4000);
+    reconnectTimer = setTimeout(() => connect(), delay);
+  }
+
+  function connect(force = false) {
     if (!token) {
       showPairWarning();
       $('conn-label').textContent = '未配对';
       return;
     }
+    if (!force && ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+    clearTimeout(reconnectTimer);
+    reconnectTimer = 0;
+    if (ws) {
+      const old = ws;
+      ws = null;
+      old.onopen = old.onclose = old.onerror = old.onmessage = null;
+      try { old.close(); } catch (_) {}
+    }
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    ws = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(token)}`);
-    ws.onopen = () => {
+    const sock = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(token)}`);
+    ws = sock;
+    sock.onopen = () => {
+      if (sock !== ws) { try { sock.close(); } catch (_) {} return; }
       retryMs = 400;
       failCount = 0;
+      lastPong = Date.now();
       setConnected(true);
       $('pair-warning').classList.add('hidden');
       send({ type: 'ping', t: Date.now() });
     };
-    ws.onclose = () => {
+    sock.onclose = () => {
+      if (sock !== ws) return;
+      ws = null;
       setConnected(false);
       failCount += 1;
       if (failCount >= 4) showPairWarning();
-      setTimeout(connect, retryMs);
-      retryMs = Math.min(retryMs * 1.6, 4000);
+      scheduleReconnect();
     };
-    ws.onerror = () => {
-      try { ws.close(); } catch (_) {}
+    sock.onerror = () => {
+      if (sock === ws) {
+        try { sock.close(); } catch (_) {}
+      }
     };
-    ws.onmessage = (e) => {
+    sock.onmessage = (e) => {
       try {
         const m = JSON.parse(e.data);
         if (m.type === 'pong') lastPong = Date.now();
       } catch (_) {}
     };
   }
-  let lastPong = 0;
+
+  // iOS suspends backgrounded pages and can leave a dead WebSocket behind.
+  // When the PWA returns to the foreground, probe the socket and reconnect.
+  function ensureConnected() {
+    if (!token) return;
+    if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+      connect(true);
+      return;
+    }
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const seq = ++probeSeq;
+    const before = lastPong;
+    send({ type: 'ping', t: Date.now() });
+    setTimeout(() => {
+      if (seq !== probeSeq) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN || lastPong <= before) {
+        connect(true);
+      }
+    }, 1800);
+  }
 
   function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
@@ -139,7 +183,14 @@
       }
     } catch (_) {}
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      keepAwake();
+      ensureConnected();
+    }
+  });
+  window.addEventListener('online', () => ensureConnected());
+  window.addEventListener('pageshow', () => ensureConnected());
 
   // ------------------------------------------------------------------ touchpad
   const pad = $('touchpad');
