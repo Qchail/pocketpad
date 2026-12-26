@@ -82,31 +82,44 @@ async def _on_shutdown(app: web.Application) -> None:
 
 
 async def _focus_watch_loop(app: web.Application) -> None:
-    """Notify connected phones when focus enters a text input."""
+    """Notify connected phones when focus enters or leaves a text input."""
     last: tuple[int, object] | None = None
+    focus_active = False
     while True:
         try:
             hit = await asyncio.to_thread(focused_editable)
         except Exception:
             hit = None
+        # A phone-originated click is evaluated synchronously by /tap.
+        # Ignore follow-up focus changes (e.g. an app focusing its chat
+        # box after a sidebar click) for a short window.
+        suppressed = time.monotonic() < app.get("focus_suppress_until", 0.0)
         if hit is None:
             last = None
-        else:
-            pid, element = hit
-            if last is None or pid != last[0] or element != last[1]:
-                last = (pid, element)
-                # A phone-originated click is evaluated synchronously by /tap.
-                # Ignore follow-up focus changes (e.g. an app focusing its chat
-                # box after a sidebar click) for a short window.
-                suppressed = time.monotonic() < app.get("focus_suppress_until", 0.0)
-                clients = [] if suppressed else [c for c in list(app["ws_clients"]) if not c.closed]
+            if focus_active and not suppressed:
+                focus_active = False
+                clients = [c for c in list(app["ws_clients"]) if not c.closed]
                 if clients:
-                    log.info("text input focused in pid %s; notifying %d phone(s)", pid, len(clients))
+                    log.info("text input focus lost; notifying %d phone(s)", len(clients))
                     for client in clients:
                         try:
-                            await asyncio.wait_for(client.send_json({"type": "focus_input"}), 1.0)
+                            await asyncio.wait_for(client.send_json({"type": "focus_blur"}), 1.0)
                         except Exception:
                             pass
+        else:
+            pid, element = hit
+            focus_active = True
+            if last is None or pid != last[0] or element != last[1]:
+                last = (pid, element)
+                if not suppressed:
+                    clients = [c for c in list(app["ws_clients"]) if not c.closed]
+                    if clients:
+                        log.info("text input focused in pid %s; notifying %d phone(s)", pid, len(clients))
+                        for client in clients:
+                            try:
+                                await asyncio.wait_for(client.send_json({"type": "focus_input"}), 1.0)
+                            except Exception:
+                                pass
         await asyncio.sleep(0.2)
 
 

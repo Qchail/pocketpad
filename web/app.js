@@ -157,6 +157,9 @@
             focusDraft();
           }
         }
+        if (m.type === 'focus_blur') {
+          if (!inputPanel.classList.contains('hidden')) closeInputPanel(true);
+        }
       } catch (_) {}
     };
   }
@@ -979,6 +982,8 @@
             // Still inside the pointerup user gesture: iOS will show the keyboard.
             openInputPanel();
             focusDraft();
+          } else if (out && out.focus === false && !inputPanel.classList.contains('hidden')) {
+            closeInputPanel(true);
           }
         }
       } catch (_) {}
