@@ -165,14 +165,6 @@ main { position: fixed; inset: 0; }
 .touchpad.dragging {
   box-shadow: inset 0 0 0 2px rgba(56, 189, 248, .45);
 }
-.pad-flash {
-  position: absolute; inset: 0;
-  background: radial-gradient(circle at var(--fx, 50%) var(--fy, 50%), rgba(56, 189, 248, .25), transparent 45%);
-  opacity: 0;
-  transition: opacity .12s;
-  pointer-events: none;
-}
-.pad-flash.on { opacity: 1; transition: none; }
 .pad-trail {
   position: absolute;
   inset: 0;

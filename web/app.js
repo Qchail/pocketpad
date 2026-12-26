@@ -252,7 +252,6 @@
 
   // ------------------------------------------------------------------ touchpad
   const pad = $('touchpad');
-  const padFlash = $('pad-flash');
   const pointers = new Map();
   let mode = 'idle'; // idle | single | two | multi | done
   let dragActive = false;
@@ -670,13 +669,6 @@
     }
   }, true);
 
-  function flashPad(kind, e) {
-    padFlash.style.setProperty('--fx', '50%');
-    padFlash.style.setProperty('--fy', '50%');
-    padFlash.classList.toggle('on', kind !== 'none');
-    setTimeout(() => padFlash.classList.remove('on'), 90);
-  }
-
   function beginDrag() {
     dragActive = true;
     longPressFired = true;
@@ -706,7 +698,6 @@
   function rightClick(e) {
     if (dragActive) endDrag();
     send({ type: 'click', button: 'right' });
-    flashPad('right', e);
     buzz();
   }
 
@@ -875,7 +866,6 @@
           if (fired) {
             multiState.pinchFired = true;
             send({ type: 'gesture', name: 'pinch', dir: multiState.pinchDir });
-            flashPad('left', e);
             buzz();
           }
           // Hold off horizontal/vertical swipe while fingers are pinching.
@@ -908,7 +898,6 @@
             type: 'gesture', name: 'swipe', phase: 'begin', axis: 'x',
             dir: mx > 0 ? 'right' : 'left', progress: multiState.progress,
           });
-          flashPad('left', e);
           buzz();
         } else {
           multiState.axis = 'y';
@@ -920,7 +909,6 @@
           const dir = my > 0 ? 'down' : 'up';
           send({ type: 'gesture', name: 'swipe', dir });
           multiState.fired = true;
-          flashPad('left', e);
           buzz();
         }
       } else if (multiState.axis === 'x' && multiState.active) {
@@ -1046,12 +1034,10 @@
           // second tap lifted without moving → double click
           sendTapClick('left', 2);
           lastTap = { time: 0, x: 0, y: 0 };
-          flashPad('left', e);
           buzz();
         } else if (tapCount === 1) {
           sendTapClick('left', 1);
           lastTap = { time: now, x: e.clientX, y: e.clientY };
-          flashPad('left', e);
           buzz();
         }
       }
