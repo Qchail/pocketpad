@@ -173,6 +173,15 @@ main { position: fixed; inset: 0; }
   pointer-events: none;
 }
 .pad-flash.on { opacity: 1; transition: none; }
+.pad-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 2;
+}
 
 .muted { color: var(--muted); font-size: 12.5px; }
 

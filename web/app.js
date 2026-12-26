@@ -268,6 +268,264 @@
 
   const buzz = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (_) {} };
 
+  // ------------------------------------------------------------------ touch trails
+  const trailCanvas = $('pad-trail');
+  const trailCtx = trailCanvas.getContext('2d');
+  const TRAIL_HUES = [194, 268, 152, 332, 42];
+  const TRAIL_LIFE = 460;
+  const TRAIL_SPACING = 7;
+  const trailSprites = new Map();
+  const trailStrokes = [];
+  const trailRipples = [];
+  const trailActive = new Map();
+  let trailRaf = 0;
+  let trailW = 0;
+  let trailH = 0;
+  let trailDpr = 1;
+
+  function makeTrailSprite(hue) {
+    let sprite = trailSprites.get(hue);
+    if (sprite) return sprite;
+    sprite = document.createElement('canvas');
+    sprite.width = sprite.height = 64;
+    const g = sprite.getContext('2d');
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,.96)');
+    grad.addColorStop(0.16, `hsla(${hue}, 100%, 84%, .96)`);
+    grad.addColorStop(0.36, `hsla(${hue}, 100%, 68%, .62)`);
+    grad.addColorStop(0.64, `hsla(${hue}, 100%, 62%, .2)`);
+    grad.addColorStop(1, `hsla(${hue}, 100%, 60%, 0)`);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    trailSprites.set(hue, sprite);
+    return sprite;
+  }
+
+  function resizeTrailCanvas() {
+    const rect = pad.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width));
+    const h = Math.max(1, Math.round(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const changed = w !== trailW || h !== trailH;
+    if (!changed && dpr === trailDpr) return;
+    trailW = w;
+    trailH = h;
+    trailDpr = dpr;
+    trailCanvas.width = Math.round(w * dpr);
+    trailCanvas.height = Math.round(h * dpr);
+    if (changed) {
+      trailStrokes.length = 0;
+      trailRipples.length = 0;
+      trailActive.clear();
+    }
+  }
+
+  function trailPoint(e) {
+    const rect = pad.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  function scheduleTrail() {
+    if (!trailRaf) trailRaf = requestAnimationFrame(trailFrame);
+  }
+
+  function spawnRipple(x, y, hue, opts = {}) {
+    trailRipples.push({
+      x, y, hue,
+      start: opts.start ?? performance.now(),
+      life: opts.life ?? 480,
+      r0: opts.r0 ?? 6,
+      r1: opts.r1 ?? 48,
+      width: opts.width ?? 2,
+      alpha: opts.alpha ?? 0.8,
+      flash: opts.flash ?? 0,
+    });
+    scheduleTrail();
+  }
+
+  function startTrail(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    resizeTrailCanvas();
+    const now = performance.now();
+    const { x, y } = trailPoint(e);
+    const used = new Set();
+    for (const stroke of trailStrokes) {
+      if (stroke.active) used.add(stroke.hue);
+    }
+    let hue = TRAIL_HUES.find((h) => !used.has(h));
+    if (hue === undefined) hue = TRAIL_HUES[trailStrokes.length % TRAIL_HUES.length];
+    const stroke = {
+      hue,
+      points: [{ x, y, t: now, r: 2.1 }],
+      active: true,
+      x, y,
+      lastX: x, lastY: y, lastT: now,
+      downX: x, downY: y, downT: now,
+      moved: false,
+    };
+    trailStrokes.push(stroke);
+    trailActive.set(e.pointerId, stroke);
+    // Soft press-in ring so even a quick touch immediately shows where it landed.
+    spawnRipple(x, y, hue, { life: 320, r0: 4, r1: 28, width: 1.8, alpha: 0.48 });
+  }
+
+  function moveTrail(e) {
+    const stroke = trailActive.get(e.pointerId);
+    if (!stroke) return;
+    const now = performance.now();
+    const { x, y } = trailPoint(e);
+    const downDx = x - stroke.downX;
+    const downDy = y - stroke.downY;
+    if (!stroke.moved && downDx * downDx + downDy * downDy > 144) stroke.moved = true;
+    stroke.x = x;
+    stroke.y = y;
+    const dx = x - stroke.lastX;
+    const dy = y - stroke.lastY;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= TRAIL_SPACING) {
+      const steps = Math.min(16, Math.max(1, Math.floor(dist / TRAIL_SPACING)));
+      const dt = Math.max(1, now - stroke.lastT);
+      const speed = dist / dt;
+      const r = Math.min(4.1, 2.0 + Math.min(2.1, speed * 0.45));
+      for (let i = 1; i <= steps; i++) {
+        const f = i / steps;
+        stroke.points.push({
+          x: stroke.lastX + dx * f,
+          y: stroke.lastY + dy * f,
+          t: now - (1 - f) * Math.min(dt, 22),
+          r,
+        });
+      }
+      stroke.lastX = x;
+      stroke.lastY = y;
+      stroke.lastT = now;
+    } else if (now - stroke.lastT >= 48) {
+      stroke.points.push({ x, y, t: now, r: 2.1 });
+      stroke.lastX = x;
+      stroke.lastY = y;
+      stroke.lastT = now;
+    }
+    scheduleTrail();
+  }
+
+  function endTrail(e, cancelled = false) {
+    const stroke = trailActive.get(e.pointerId);
+    if (!stroke) return;
+    trailActive.delete(e.pointerId);
+    stroke.active = false;
+    const now = performance.now();
+    if (!cancelled) {
+      const { x, y } = trailPoint(e);
+      stroke.x = x;
+      stroke.y = y;
+      if (!stroke.moved && now - stroke.downT < 550) {
+        // Tap burst: a crisp ring + a delayed echo + a centered glow pop.
+        spawnRipple(x, y, stroke.hue, {
+          life: 560, r0: 8, r1: 66, width: 2.6, alpha: 0.95, flash: 46,
+        });
+        spawnRipple(x, y, stroke.hue, {
+          start: now + 75, life: 560, r0: 6, r1: 44, width: 1.7, alpha: 0.52,
+        });
+      } else if (!stroke.moved) {
+        spawnRipple(x, y, stroke.hue, { life: 420, r0: 6, r1: 44, width: 2, alpha: 0.7 });
+      }
+    }
+    scheduleTrail();
+  }
+
+  function trailFrame(now) {
+    trailRaf = 0;
+    if (!trailW || !trailH) resizeTrailCanvas();
+    trailCtx.setTransform(trailDpr, 0, 0, trailDpr, 0, 0);
+    trailCtx.clearRect(0, 0, trailW, trailH);
+    let alive = false;
+
+    trailCtx.globalCompositeOperation = 'lighter';
+    for (let i = trailStrokes.length - 1; i >= 0; i--) {
+      const stroke = trailStrokes[i];
+      let cut = 0;
+      while (cut < stroke.points.length && now - stroke.points[cut].t > TRAIL_LIFE) cut++;
+      if (cut) stroke.points.splice(0, cut);
+
+      if (stroke.points.length) {
+        alive = true;
+        const sprite = makeTrailSprite(stroke.hue);
+        for (const pt of stroke.points) {
+          const k = 1 - (now - pt.t) / TRAIL_LIFE;
+          if (k <= 0) continue;
+          const size = pt.r * (0.65 + 0.55 * k) * 5.2;
+          trailCtx.globalAlpha = k * k * 0.92;
+          trailCtx.drawImage(sprite, pt.x - size / 2, pt.y - size / 2, size, size);
+        }
+      }
+      if (stroke.active) {
+        alive = true;
+        const pulse = 0.5 + 0.5 * Math.sin(now / 105);
+        const sprite = makeTrailSprite(stroke.hue);
+        const size = (4.6 + pulse * 0.7) * 5.0;
+        trailCtx.globalAlpha = 0.95;
+        trailCtx.drawImage(sprite, stroke.x - size / 2, stroke.y - size / 2, size, size);
+        trailCtx.globalAlpha = 0.9;
+        trailCtx.fillStyle = 'rgba(255,255,255,.92)';
+        trailCtx.beginPath();
+        trailCtx.arc(stroke.x, stroke.y, 2.0 + pulse * 0.35, 0, Math.PI * 2);
+        trailCtx.fill();
+      }
+      if (!stroke.active && !stroke.points.length) trailStrokes.splice(i, 1);
+    }
+
+    for (let i = trailRipples.length - 1; i >= 0; i--) {
+      const r = trailRipples[i];
+      const elapsed = now - r.start;
+      if (elapsed < 0) { alive = true; continue; }
+      const k = elapsed / r.life;
+      if (k >= 1) { trailRipples.splice(i, 1); continue; }
+      alive = true;
+      const ease = 1 - Math.pow(1 - k, 3);
+      const radius = r.r0 + (r.r1 - r.r0) * ease;
+      const alpha = r.alpha * Math.pow(1 - k, 1.5);
+      trailCtx.globalAlpha = 1;
+      trailCtx.beginPath();
+      trailCtx.arc(r.x, r.y, radius, 0, Math.PI * 2);
+      trailCtx.strokeStyle = `hsla(${r.hue}, 100%, 66%, ${alpha * 0.22})`;
+      trailCtx.lineWidth = r.width * 4 * (1 - k * 0.35);
+      trailCtx.stroke();
+      trailCtx.beginPath();
+      trailCtx.arc(r.x, r.y, radius, 0, Math.PI * 2);
+      trailCtx.strokeStyle = `hsla(${r.hue}, 100%, 78%, ${alpha})`;
+      trailCtx.lineWidth = r.width * (1 - k * 0.45);
+      trailCtx.stroke();
+      if (r.flash) {
+        const fs = r.flash * (0.65 + 0.75 * (1 - k));
+        trailCtx.globalAlpha = alpha * Math.max(0, 1 - k * 2.2);
+        const sprite = makeTrailSprite(r.hue);
+        trailCtx.drawImage(sprite, r.x - fs / 2, r.y - fs / 2, fs, fs);
+        trailCtx.globalAlpha = 1;
+      }
+    }
+
+    trailCtx.globalAlpha = 1;
+    trailCtx.globalCompositeOperation = 'source-over';
+    if (alive) scheduleTrail();
+  }
+
+  pad.addEventListener('pointerdown', startTrail, { passive: true });
+  pad.addEventListener('pointermove', moveTrail, { passive: true });
+  pad.addEventListener('pointerup', (e) => endTrail(e, false), { passive: true });
+  pad.addEventListener('pointercancel', (e) => endTrail(e, true), { passive: true });
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      resizeTrailCanvas();
+      scheduleTrail();
+    }).observe(pad);
+  } else {
+    window.addEventListener('resize', () => {
+      resizeTrailCanvas();
+      scheduleTrail();
+    });
+  }
+  resizeTrailCanvas();
+
   function centroid() {
     let x = 0, y = 0;
     for (const p of pointers.values()) { x += p.x; y += p.y; }
