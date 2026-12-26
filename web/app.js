@@ -349,6 +349,7 @@
           pxPerSpace: Math.max(100, Math.min(170, window.innerWidth * 0.32)),
           lastX: c.x, lastY: c.y, lastT: now, vx: 0, vy: 0,
           spread0: spreadFromCentroid(), pinchFired: false, pinchArmed: false,
+          pinchDir: null,
         };
       }
     }
@@ -433,20 +434,30 @@
 
       if (multiState.pinchFired) return;
 
-      // Four-finger pinch inward → Launchpad / Applications (macOS default).
-      if (pointers.size >= 4 && !multiState.active && !multiState.fired && multiState.spread0 > 10) {
+      // Three-finger pinch inward opens Launchpad; pinch outward closes it.
+      if (!multiState.active && !multiState.fired && multiState.spread0 > 10) {
         const sp = spreadFromCentroid();
-        const shrink = multiState.spread0 - sp;
+        const delta = sp - multiState.spread0;
         const ratio = sp / multiState.spread0;
-        if (ratio < 0.88 && shrink > 8) multiState.pinchArmed = true;
-        if (multiState.pinchArmed && (ratio < 0.70 || shrink > 20)) {
-          multiState.pinchFired = true;
-          send({ type: 'gesture', name: 'pinch', dir: 'in' });
-          flashPad('left', e);
-          buzz();
-          return;
+        if (!multiState.pinchArmed) {
+          if (ratio < 0.86 && delta < -9) {
+            multiState.pinchArmed = true;
+            multiState.pinchDir = 'in';
+          } else if (ratio > 1.16 && delta > 9) {
+            multiState.pinchArmed = true;
+            multiState.pinchDir = 'out';
+          }
         }
         if (multiState.pinchArmed) {
+          const fired = multiState.pinchDir === 'in'
+            ? (ratio < 0.70 || delta < -22)
+            : (ratio > 1.38 || delta > 24);
+          if (fired) {
+            multiState.pinchFired = true;
+            send({ type: 'gesture', name: 'pinch', dir: multiState.pinchDir });
+            flashPad('left', e);
+            buzz();
+          }
           // Hold off horizontal/vertical swipe while fingers are pinching.
           multiState.lastX = c.x;
           multiState.lastY = c.y;

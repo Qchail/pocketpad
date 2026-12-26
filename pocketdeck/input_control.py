@@ -292,6 +292,7 @@ class InputController:
         self._swipe_proc: subprocess.Popen | None = None
         self._swipe_progress = 0.0
         self._swipe_native = False
+        self._last_launchpad_toggle = 0.0
         # Clear any modifier state left behind by a previous process/gesture.
         self._clear_modifiers()
 
@@ -671,6 +672,44 @@ class InputController:
             if r.returncode == 0:
                 return
 
+    @staticmethod
+    def _launchpad_visible() -> bool:
+        """True while the macOS 26/27 Apps/Launchpad overlay is on screen."""
+        try:
+            windows = Quartz.CGWindowListCopyWindowInfo(
+                Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID
+            )
+            for w in windows:
+                if (
+                    w.get("kCGWindowOwnerName") == "Siri"
+                    and w.get("kCGWindowLayer") == 23
+                ):
+                    b = w.get("kCGWindowBounds") or {}
+                    width = float(b.get("Width", 0))
+                    height = float(b.get("Height", 0))
+                    if 500 <= width <= 1400 and 300 <= height <= 1000:
+                        return True
+        except Exception:
+            return False
+        return False
+
+    def _toggle_launchpad(self) -> None:
+        self._last_launchpad_toggle = time.monotonic()
+        self.launchpad()
+
+    def pinch(self, direction: str) -> None:
+        # Let the open/close animation settle before accepting the next pinch,
+        # otherwise the overlay's closing window is still detected as open.
+        if time.monotonic() - self._last_launchpad_toggle < 0.9:
+            return
+        visible = self._launchpad_visible()
+        if direction in ("in", "pinch", "close", ""):
+            if not visible:
+                self._toggle_launchpad()
+        elif direction in ("out", "open", "spread"):
+            if visible:
+                self._toggle_launchpad()
+
     def gesture(
         self,
         name: str,
@@ -681,8 +720,7 @@ class InputController:
         velocity: object = None,
     ) -> None:
         if name == "pinch":
-            if direction in ("in", "pinch", "close", ""):
-                self.launchpad()
+            self.pinch(direction)
             return
         if name != "swipe":
             return

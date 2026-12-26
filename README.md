@@ -2,7 +2,7 @@
 
 Turn your iPhone into a **full-screen MacBook-style trackpad and voice keyboard** for your Mac — so you can lean back in your chair and web-code from your phone.
 
-握在手里的 iPhone 整块屏幕就是 Mac 触控板：单指移动/轻点/长按拖拽，双指滚动/捏合缩放/轻点右键，三指滑动切换桌面与调度中心；需要打字时点右上角「⌨ 输入」，对着 iOS 键盘听写、点「发送」直接把文字粘贴进 Mac 当前输入框并回车。无需安装 App，Safari 打开即可。
+握在手里的 iPhone 整块屏幕就是 Mac 触控板：单指移动/轻点/长按拖拽，双指滚动/捏合缩放/轻点右键，三指滑动切换桌面与调度中心，三指捏合打开 Launchpad、三指张开关闭 Launchpad；需要打字时点右上角「⌨ 输入」，对着 iOS 键盘听写、点「发送」直接把文字粘贴进 Mac 当前输入框并回车。无需安装 App，Safari 打开即可。
 
 ## Why this design
 
