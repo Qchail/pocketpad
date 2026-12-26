@@ -19,7 +19,7 @@ from aiohttp import WSMsgType, web
 from . import __version__
 from .certs import ensure_cert, local_ipv4_addresses
 from .config import Config
-from .focus_watch import editable_under_cursor, focused_editable
+from .focus_watch import cursor_target, focused_editable, is_control_role
 from .input_control import InputController, accessibility_trusted
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -220,9 +220,31 @@ async def tap_click(request: web.Request) -> web.StreamResponse:
     loop = asyncio.get_running_loop()
 
     def do_click() -> bool:
-        on_editable = editable_under_cursor()
+        hit_editable, hit_role, hit_pid = cursor_target()
+        before = None
+        if not hit_editable and not is_control_role(hit_role):
+            before = focused_editable(hit_pid) if hit_pid is not None else focused_editable()
         controller.handle({"type": "click", "button": button, "count": count})
-        return on_editable
+        if hit_editable:
+            return True
+        if is_control_role(hit_role):
+            return False
+        # Some apps (e.g. Electron terminals) report a generic group/image
+        # under the pointer while focusing a real AXTextField/AXTextArea.
+        deadline = time.monotonic() + 0.06
+        while True:
+            current = focused_editable(hit_pid) if hit_pid is not None else focused_editable()
+            if current is not None:
+                if before is None:
+                    return True
+                if current[0] != before[0] or current[1] != before[1]:
+                    return True
+                if hit_pid is not None and current[0] == hit_pid:
+                    return True
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.004)
+        return False
 
     focus = await loop.run_in_executor(pool, do_click)
     events = request.app["debug_events"]

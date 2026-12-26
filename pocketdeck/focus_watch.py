@@ -36,18 +36,22 @@ def _element_is_editable(element: Any) -> bool:
     return _attr(element, "AXEditable") is True
 
 
-def focused_editable() -> tuple[int, Any] | None:
-    """Return (frontmost pid, focused AX element) if it is a text input."""
+def focused_editable(pid: int | None = None) -> tuple[int, Any] | None:
+    """Return (pid, focused AX element) if it is a text input.
+
+    When pid is omitted, uses the frontmost application.
+    """
     try:
         if not AX.AXIsProcessTrusted():
             return None
     except Exception:
         return None
     try:
-        app = NSWorkspace.sharedWorkspace().frontmostApplication()
-        if app is None:
-            return None
-        pid = int(app.processIdentifier())
+        if pid is None:
+            app = NSWorkspace.sharedWorkspace().frontmostApplication()
+            if app is None:
+                return None
+            pid = int(app.processIdentifier())
         ax_app = AX.AXUIElementCreateApplication(pid)
         try:
             AX.AXUIElementSetMessagingTimeout(ax_app, _AX_TIMEOUT)
@@ -63,6 +67,62 @@ def focused_editable() -> tuple[int, Any] | None:
         return None
     except Exception:
         return None
+
+
+_CONTROL_ROLES = {
+    "AXButton",
+    "AXCheckBox",
+    "AXRadioButton",
+    "AXPopUpButton",
+    "AXMenuButton",
+    "AXMenuItem",
+    "AXLink",
+    "AXSlider",
+    "AXScrollBar",
+    "AXTabGroup",
+    "AXToolbar",
+}
+
+
+def is_control_role(role: str | None) -> bool:
+    return role in _CONTROL_ROLES
+
+
+def cursor_target() -> tuple[bool, str | None, int | None]:
+    """Hit-test the element under the cursor.
+
+    Returns (is_editable, hit_role, hit_pid).
+    """
+    pos = cursor_position()
+    if pos is None:
+        return False, None, None
+    try:
+        system = AX.AXUIElementCreateSystemWide()
+        try:
+            AX.AXUIElementSetMessagingTimeout(system, _AX_TIMEOUT)
+        except Exception:
+            pass
+        err, element = AX.AXUIElementCopyElementAtPosition(system, pos[0], pos[1], None)
+        if err != 0 or element is None:
+            return False, None, None
+        pid: int | None = None
+        try:
+            perr, ppid = AX.AXUIElementGetPid(element, None)
+            if perr == 0:
+                pid = int(ppid)
+        except Exception:
+            pass
+        hit_role = _attr(element, AX.kAXRoleAttribute)
+        cur = element
+        for _ in range(8):
+            if cur is None:
+                break
+            if _element_is_editable(cur):
+                return True, hit_role, pid
+            cur = _attr(cur, AX.kAXParentAttribute)
+        return False, hit_role, pid
+    except Exception:
+        return False, None, None
 
 
 def cursor_position() -> tuple[float, float] | None:
@@ -96,7 +156,4 @@ def editable_at(x: float, y: float) -> bool:
 
 
 def editable_under_cursor() -> bool:
-    pos = cursor_position()
-    if pos is None:
-        return False
-    return editable_at(*pos)
+    return cursor_target()[0]
