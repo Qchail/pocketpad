@@ -645,8 +645,6 @@
     keepAwake();
   }
   function closeInputPanel() {
-    stopDictation();
-    hideDictateTip();
     draft.blur();
     document.body.classList.remove('typing');
     inputPanel.classList.add('hidden');
@@ -691,144 +689,7 @@
     $('btn-send').textContent = settings.enterAfterSend ? '发送 ⏎' : '发送';
   }
 
-  // ---------------------------------------------------------------- dictation
-  const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const dictateBtn = $('btn-dictate');
-  const dictateTip = $('dictate-tip');
-  let recognition = null;
-  let dictateBase = '';
-  let tipTimer = 0;
-  let dictateTimer = 0;
-
-  function clearDictateTimer() {
-    clearTimeout(dictateTimer);
-    dictateTimer = 0;
-  }
-
-  function armDictateTimer(rec, ms = 12000) {
-    clearDictateTimer();
-    // iOS 27 WebKit bug: later recognition sessions start but never receive audio.
-    dictateTimer = setTimeout(() => {
-      if (recognition !== rec) return;
-      stopDictation();
-      showDictateTip('这次没有收到语音（iOS 27 网页听写第二次可能失效）。请点键盘上的 🎤 听写，效果一样', 8000);
-    }, ms);
-  }
-
-  function hideDictateTip() {
-    clearTimeout(tipTimer);
-    dictateTip.classList.add('hidden');
-  }
-
-  function showDictateTip(msg, timeout = 5000) {
-    clearTimeout(tipTimer);
-    dictateTip.textContent = msg;
-    dictateTip.classList.remove('hidden');
-    if (timeout) tipTimer = setTimeout(hideDictateTip, timeout);
-  }
-
-  function setDictating(on) {
-    dictateBtn.textContent = on ? '⏹ 停止听写' : '🎤 听写';
-    dictateBtn.classList.toggle('listening', on);
-    dictateBtn.classList.toggle('primary', !on);
-  }
-
-  function stopDictation() {
-    clearDictateTimer();
-    const rec = recognition;
-    recognition = null;
-    if (rec) {
-      rec.onresult = rec.onerror = rec.onend = null;
-      try { rec.stop(); } catch (_) {}
-    }
-    setDictating(false);
-  }
-
-  function startDictation() {
-    focusDraft();
-    if (!SpeechRecognitionCtor) {
-      showDictateTip('当前浏览器不支持网页听写，请点键盘上的 🎤 开始听写');
-      return;
-    }
-    if (!window.isSecureContext) {
-      showDictateTip('需要 HTTPS 才能使用网页听写，请点键盘上的 🎤');
-      return;
-    }
-    stopDictation();
-    const rec = new SpeechRecognitionCtor();
-    rec.lang = 'zh-CN';
-    rec.interimResults = true;
-    rec.continuous = true;
-    dictateBase = draft.value;
-    let finalText = '';
-
-    rec.onstart = () => {
-      if (recognition !== rec) return;
-      hideDictateTip();
-      setDictating(true);
-      // Allow time for the iOS microphone permission prompt to be answered.
-      armDictateTimer(rec, 30000);
-    };
-    rec.onaudiostart = () => {
-      if (recognition !== rec) return;
-      // Now the mic is actually open; wait up to 12s for the user to speak.
-      armDictateTimer(rec);
-    };
-    rec.onspeechstart = () => {
-      if (recognition !== rec) return;
-      clearDictateTimer();
-    };
-    rec.onresult = (e) => {
-      if (recognition !== rec) return;
-      clearDictateTimer();
-      let interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const result = e.results[i];
-        const transcript = result[0] ? result[0].transcript : '';
-        if (result.isFinal) finalText += transcript;
-        else interim += transcript;
-      }
-      const spoken = finalText + interim;
-      const sep = dictateBase && spoken && !/\s$/.test(dictateBase) ? ' ' : '';
-      draft.value = dictateBase + sep + spoken;
-      draft.setSelectionRange(draft.value.length, draft.value.length);
-    };
-    rec.onerror = (e) => {
-      if (recognition !== rec) return;
-      const messages = {
-        'not-allowed': '麦克风权限被拒绝，请在系统设置里允许 Safari 使用麦克风，或点键盘上的 🎤',
-        'service-not-allowed': '系统未开放语音识别服务，请点键盘上的 🎤 听写',
-        'audio-capture': '没有检测到麦克风，请检查系统权限',
-        'no-speech': '没听到声音，请再试一次，或点键盘上的 🎤 听写',
-        'network': '语音识别网络不可用，请点键盘上的 🎤 听写',
-      };
-      showDictateTip(messages[e.error] || '语音识别不可用，请点键盘上的 🎤 听写', 6000);
-    };
-    rec.onend = () => {
-      if (recognition !== rec) return;
-      clearDictateTimer();
-      recognition = null;
-      setDictating(false);
-    };
-
-    recognition = rec;
-    try {
-      rec.start();
-      setDictating(true);
-    } catch (_) {
-      recognition = null;
-      setDictating(false);
-      showDictateTip('语音识别启动失败，请点键盘上的 🎤 听写');
-    }
-  }
-
-  dictateBtn.addEventListener('click', () => {
-    if (recognition) stopDictation();
-    else startDictation();
-  });
-
   $('btn-send').addEventListener('click', () => {
-    stopDictation();
     const text = draft.value.trim();
     if (!text) {
       flashEl(draft);
@@ -842,7 +703,6 @@
   });
 
   $('btn-paste-only').addEventListener('click', () => {
-    stopDictation();
     const text = draft.value.trim();
     if (!text) {
       focusDraft();
@@ -853,7 +713,6 @@
   });
 
   $('btn-clear').addEventListener('click', () => {
-    stopDictation();
     draft.value = '';
     focusDraft();
   });
