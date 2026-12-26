@@ -7,6 +7,7 @@ from typing import Any
 
 from AppKit import NSWorkspace
 import ApplicationServices as AX
+import Quartz
 
 log = logging.getLogger("pocketdeck.focus")
 
@@ -26,6 +27,13 @@ def _attr(element: Any, name: str) -> Any | None:
         return value if err == 0 else None
     except Exception:
         return None
+
+
+def _element_is_editable(element: Any) -> bool:
+    role = _attr(element, AX.kAXRoleAttribute)
+    if role in _TEXT_ROLES:
+        return True
+    return _attr(element, "AXEditable") is True
 
 
 def focused_editable() -> tuple[int, Any] | None:
@@ -50,13 +58,45 @@ def focused_editable() -> tuple[int, Any] | None:
         )
         if err != 0 or element is None:
             return None
-        role = _attr(element, AX.kAXRoleAttribute)
-        if role in _TEXT_ROLES:
-            return pid, element
-        # Some custom/embedded editors expose role AXGroup with AXEditable=true.
-        editable = _attr(element, "AXEditable")
-        if editable is True:
+        if _element_is_editable(element):
             return pid, element
         return None
     except Exception:
         return None
+
+
+def cursor_position() -> tuple[float, float] | None:
+    try:
+        p = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+        return float(p.x), float(p.y)
+    except Exception:
+        return None
+
+
+def editable_at(x: float, y: float) -> bool:
+    """True if the element under the screen point is a text input."""
+    try:
+        system = AX.AXUIElementCreateSystemWide()
+        try:
+            AX.AXUIElementSetMessagingTimeout(system, _AX_TIMEOUT)
+        except Exception:
+            pass
+        err, element = AX.AXUIElementCopyElementAtPosition(system, x, y, None)
+        if err != 0 or element is None:
+            return False
+        for _ in range(8):
+            if element is None:
+                break
+            if _element_is_editable(element):
+                return True
+            element = _attr(element, AX.kAXParentAttribute)
+        return False
+    except Exception:
+        return False
+
+
+def editable_under_cursor() -> bool:
+    pos = cursor_position()
+    if pos is None:
+        return False
+    return editable_at(*pos)

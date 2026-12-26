@@ -589,6 +589,41 @@
     momentum.active = true;
   }
 
+  function flushMoves() {
+    if (moveX || moveY) {
+      const ix = Math.round(moveX), iy = Math.round(moveY);
+      if (ix || iy) {
+        send({ type: 'move', dx: ix, dy: iy });
+        moveX -= ix; moveY -= iy;
+      }
+    }
+  }
+
+  function sendTapClick(button, count) {
+    if (button === 'left' && settings.autoOpenInput && token) {
+      flushMoves();
+      let delivered = false;
+      try {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `/tap?t=${encodeURIComponent(token)}`, false);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.send(JSON.stringify({ button, count }));
+        if (xhr.status === 200) {
+          delivered = true;
+          let out = {};
+          try { out = JSON.parse(xhr.responseText || '{}'); } catch (_) {}
+          if (out && out.focus) {
+            // Still inside the pointerup user gesture: iOS will show the keyboard.
+            openInputPanel();
+            focusDraft();
+          }
+        }
+      } catch (_) {}
+      if (delivered) return;
+    }
+    send({ type: 'click', button, count });
+  }
+
   function onPointerEnd(e) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
@@ -648,12 +683,12 @@
       } else if (!longPressFired && singleStart && singleMoved < 18) {
         if (pendingDrag && tapCount === 2) {
           // second tap lifted without moving → double click
-          send({ type: 'click', button: 'left', count: 2 });
+          sendTapClick('left', 2);
           lastTap = { time: 0, x: 0, y: 0 };
           flashPad('left', e);
           buzz();
         } else if (tapCount === 1) {
-          send({ type: 'click', button: 'left' });
+          sendTapClick('left', 1);
           lastTap = { time: now, x: e.clientX, y: e.clientY };
           flashPad('left', e);
           buzz();

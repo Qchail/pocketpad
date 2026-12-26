@@ -19,7 +19,7 @@ from aiohttp import WSMsgType, web
 from . import __version__
 from .certs import ensure_cert, local_ipv4_addresses
 from .config import Config
-from .focus_watch import focused_editable
+from .focus_watch import editable_under_cursor, focused_editable
 from .input_control import InputController, accessibility_trusted
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -51,6 +51,7 @@ def make_app(config: Config, controller: InputController) -> web.Application:
     app.router.add_get("/ca.pem", ca_cert)
     app.router.add_get("/ca.mobileconfig", ca_mobileconfig)
     app.router.add_get("/ws", websocket)
+    app.router.add_post("/tap", tap_click)
     app.router.add_static("/static", WEB_DIR, show_index=False)
     app.on_startup.append(_on_startup)
     app.on_shutdown.append(_on_shutdown)
@@ -192,6 +193,48 @@ async def healthz(request: web.Request) -> web.StreamResponse:
 
 async def debug_events(request: web.Request) -> web.StreamResponse:
     return web.json_response(list(request.app["debug_events"]))
+
+
+async def tap_click(request: web.Request) -> web.StreamResponse:
+    """Inject a click and report whether it landed on an editable text field.
+
+    Called with a synchronous XHR from the phone's pointerup handler so the
+    subsequent focus() still runs inside the original user gesture.
+    """
+    config: Config = request.app["config"]
+    if request.query.get("t") != config.token:
+        raise web.HTTPUnauthorized(text="bad token")
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    button = "right" if data.get("button") == "right" else "left"
+    try:
+        count = max(1, min(3, int(data.get("count", 1) or 1)))
+    except (TypeError, ValueError):
+        count = 1
+    controller: InputController = request.app["controller"]
+    pool: ThreadPoolExecutor = request.app["input_pool"]
+    loop = asyncio.get_running_loop()
+
+    def do_click() -> bool:
+        on_editable = editable_under_cursor()
+        controller.handle({"type": "click", "button": button, "count": count})
+        return on_editable
+
+    focus = await loop.run_in_executor(pool, do_click)
+    events = request.app["debug_events"]
+    events.append({
+        "t": round(time.time() % 10000, 2),
+        "kind": "click",
+        "button": button,
+        "count": count,
+        "sync": True,
+        "focus": bool(focus),
+    })
+    return web.json_response({"ok": True, "focus": bool(focus)})
 
 
 async def websocket(request: web.Request) -> web.StreamResponse:
