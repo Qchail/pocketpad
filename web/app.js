@@ -430,28 +430,29 @@
       const now = performance.now();
       const mx = c.x - multiState.sx;
       const my = c.y - multiState.sy;
+      const dist = Math.hypot(mx, my);
       const dt = Math.max(4, Math.min(80, now - multiState.lastT));
 
       if (multiState.pinchFired) return;
 
+      const sp = spreadFromCentroid();
+      const spreadDelta = sp - multiState.spread0;
+      const spreadRatio = multiState.spread0 > 0 ? sp / multiState.spread0 : 1;
+
       // Three-finger pinch inward opens Launchpad; pinch outward closes it.
+      // A pinch is fingers changing spread around a fairly stable centroid;
+      // a swipe moves the centroid while keeping the spread roughly constant.
       if (!multiState.active && !multiState.fired && multiState.spread0 > 10) {
-        const sp = spreadFromCentroid();
-        const delta = sp - multiState.spread0;
-        const ratio = sp / multiState.spread0;
         if (!multiState.pinchArmed) {
-          if (ratio < 0.86 && delta < -9) {
+          if (Math.abs(spreadDelta) >= 6 && Math.abs(spreadDelta) >= dist * 0.75) {
             multiState.pinchArmed = true;
-            multiState.pinchDir = 'in';
-          } else if (ratio > 1.16 && delta > 9) {
-            multiState.pinchArmed = true;
-            multiState.pinchDir = 'out';
+            multiState.pinchDir = spreadDelta < 0 ? 'in' : 'out';
           }
         }
         if (multiState.pinchArmed) {
           const fired = multiState.pinchDir === 'in'
-            ? (ratio < 0.70 || delta < -22)
-            : (ratio > 1.38 || delta > 24);
+            ? (spreadDelta <= -16 || spreadRatio <= 0.80)
+            : (spreadDelta >= 16 || spreadRatio >= 1.20);
           if (fired) {
             multiState.pinchFired = true;
             send({ type: 'gesture', name: 'pinch', dir: multiState.pinchDir });
@@ -466,7 +467,17 @@
         }
       }
 
-      if (multiState.axis === null && Math.hypot(mx, my) > 8) {
+      // Require a deliberate centroid movement before starting a Dock swipe,
+      // so slight finger drift during a pinch never triggers space switching.
+      if (multiState.axis === null && dist > 22) {
+        const spreadChanging = Math.abs(spreadDelta) >= Math.max(8, dist * 0.5);
+        if (spreadChanging) {
+          // Let pinch arbitration decide instead of committing to a swipe.
+          multiState.lastX = c.x;
+          multiState.lastY = c.y;
+          multiState.lastT = now;
+          return;
+        }
         if (Math.abs(mx) >= Math.abs(my)) {
           // Horizontal: drive macOS Dock swipe continuously so the desktop
           // slides with the fingers and snaps back / completes on release.

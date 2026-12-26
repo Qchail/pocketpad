@@ -293,6 +293,7 @@ class InputController:
         self._swipe_progress = 0.0
         self._swipe_native = False
         self._last_launchpad_toggle = 0.0
+        self._launchpad_desired_open = False
         # Clear any modifier state left behind by a previous process/gesture.
         self._clear_modifiers()
 
@@ -693,22 +694,29 @@ class InputController:
             return False
         return False
 
-    def _toggle_launchpad(self) -> None:
+    def _launchpad_state(self) -> bool:
+        now = time.monotonic()
+        # Window visibility lags during the open/close animation; trust the
+        # last requested state briefly, then re-sync from the actual overlay.
+        if now - self._last_launchpad_toggle < 0.9:
+            return self._launchpad_desired_open
+        visible = self._launchpad_visible()
+        self._launchpad_desired_open = visible
+        return visible
+
+    def _set_launchpad(self, open_it: bool) -> None:
+        self._launchpad_desired_open = open_it
         self._last_launchpad_toggle = time.monotonic()
         self.launchpad()
 
     def pinch(self, direction: str) -> None:
-        # Let the open/close animation settle before accepting the next pinch,
-        # otherwise the overlay's closing window is still detected as open.
-        if time.monotonic() - self._last_launchpad_toggle < 0.9:
-            return
-        visible = self._launchpad_visible()
+        state = self._launchpad_state()
         if direction in ("in", "pinch", "close", ""):
-            if not visible:
-                self._toggle_launchpad()
+            if not state:
+                self._set_launchpad(True)
         elif direction in ("out", "open", "spread"):
-            if visible:
-                self._toggle_launchpad()
+            if state:
+                self._set_launchpad(False)
 
     def gesture(
         self,
