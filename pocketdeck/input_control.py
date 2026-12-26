@@ -243,23 +243,29 @@ class InputController:
             # release them explicitly afterwards (setting only event flags can
             # leave e.g. Control visually stuck, turning later clicks into
             # Control-click = right click).
+            # Arrow-key symbolic hotkeys (Mission Control / spaces) are
+            # registered with the secondary-Fn flag set by macOS.
+            if code in (123, 124, 125, 126):
+                flags |= Quartz.kCGEventFlagMaskSecondaryFn
             for mc in mod_codes:
                 ev = Quartz.CGEventCreateKeyboardEvent(None, mc, True)
+                if flags:
+                    Quartz.CGEventSetFlags(ev, flags)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-                time.sleep(0.01)
+                time.sleep(0.02)
             try:
                 for is_down in (True, False):
                     ev = Quartz.CGEventCreateKeyboardEvent(None, code, is_down)
                     if flags:
                         Quartz.CGEventSetFlags(ev, flags)
                     Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-                    time.sleep(0.01)
+                    time.sleep(0.05 if is_down else 0.02)
             finally:
                 for mc in reversed(mod_codes):
                     ev = Quartz.CGEventCreateKeyboardEvent(None, mc, False)
                     Quartz.CGEventSetFlags(ev, 0)
                     Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-                    time.sleep(0.01)
+                    time.sleep(0.02)
 
     def paste(self, text: str, enter: bool = False) -> None:
         """Set clipboard, press Cmd+V, then restore the old clipboard."""
