@@ -20,6 +20,9 @@
   const vv = window.visualViewport;
   let kbPeak = 0;
   let panelHideTimer = 0;
+  let panelAnim = null;
+  let closingPanel = false;
+  let panelButtonPressUntil = 0;
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
   const isStandalone = navigator.standalone === true ||
     window.matchMedia('(display-mode: standalone)').matches;
@@ -31,22 +34,29 @@
       root.style.setProperty('--kb-offset', '0px');
       return;
     }
+    // Keep geometry frozen while the panel's close animation plays.
+    if (closingPanel) return;
     // Distance from the layout viewport bottom to the keyboard's top edge.
     const kbOffset = Math.max(0, window.innerHeight - (vv.offsetTop + vv.height));
     const kbOpen = kbOffset > 60;
     if (kbOpen) kbPeak = Math.max(kbPeak, kbOffset);
     const wasOpen = document.body.classList.contains('keyboard-open');
-    // Close as soon as the keyboard starts retracting, not after it has fully closed.
+    // Close as soon as the keyboard starts retracting (or focus leaves the draft).
     const kbClosing = wasOpen && (!kbOpen || kbOffset < kbPeak - 24);
-    root.style.setProperty('--kb-offset', `${Math.round(kbClosing ? 0 : kbOffset)}px`);
-    root.style.setProperty('--vv-height', `${Math.round(kbClosing ? window.innerHeight : vv.height)}px`);
     if (kbClosing) {
       kbPeak = 0;
-      document.body.classList.remove('keyboard-open');
       const panel = $('input-panel');
-      if (panel && !panel.classList.contains('hidden')) closeInputPanel(true);
+      if (panel && !panel.classList.contains('hidden')) {
+        closeInputPanel(true);
+        return;
+      }
+      document.body.classList.remove('keyboard-open');
+      root.style.setProperty('--kb-offset', '0px');
+      root.style.setProperty('--vv-height', `${Math.round(window.innerHeight)}px`);
       return;
     }
+    root.style.setProperty('--kb-offset', `${Math.round(kbOffset)}px`);
+    root.style.setProperty('--vv-height', `${Math.round(vv.height)}px`);
     document.body.classList.toggle('keyboard-open', kbOpen);
     if (!kbOpen) kbPeak = 0;
   }
@@ -657,24 +667,53 @@
 
   function openInputPanel() {
     clearTimeout(panelHideTimer);
+    if (panelAnim) { panelAnim.cancel(); panelAnim = null; }
+    closingPanel = false;
     inputPanel.classList.remove('hidden', 'closing');
     keepAwake();
   }
+  function finishClosePanel() {
+    clearTimeout(panelHideTimer);
+    if (panelAnim) {
+      panelAnim.onfinish = null;
+      panelAnim.cancel();
+      panelAnim = null;
+    }
+    inputPanel.classList.remove('closing');
+    inputPanel.classList.add('hidden');
+    closingPanel = false;
+    const root = document.documentElement;
+    root.style.setProperty('--kb-offset', '0px');
+    root.style.setProperty('--vv-height', `${Math.round(window.innerHeight)}px`);
+    document.body.classList.remove('keyboard-open');
+    kbPeak = 0;
+  }
   function closeInputPanel(animate = false) {
-    if (inputPanel.classList.contains('hidden') && !animate) return;
+    if (inputPanel.classList.contains('hidden') || closingPanel) return;
+    closingPanel = true;
     draft.blur();
     document.body.classList.remove('typing');
     clearTimeout(panelHideTimer);
-    if (animate) {
-      inputPanel.classList.add('closing');
-      panelHideTimer = setTimeout(() => {
-        inputPanel.classList.remove('closing');
-        inputPanel.classList.add('hidden');
-      }, 180);
-    } else {
-      inputPanel.classList.remove('closing');
-      inputPanel.classList.add('hidden');
+    if (panelAnim) { panelAnim.cancel(); panelAnim = null; }
+    if (!animate) {
+      finishClosePanel();
+      return;
     }
+    const style = getComputedStyle(document.documentElement);
+    const kbOffset = Math.max(0, parseFloat(style.getPropertyValue('--kb-offset')) || 0);
+    const extraLift = document.body.classList.contains('keyboard-open') ? 64 : 0;
+    const panelHeight = inputPanel.offsetHeight || 180;
+    inputPanel.classList.add('closing');
+    panelAnim = inputPanel.animate([
+      { transform: 'translateY(0)', opacity: 1 },
+      { transform: `translateY(${Math.round(kbOffset + extraLift + panelHeight + 24)}px)`, opacity: 0 },
+    ], {
+      duration: 280,
+      easing: 'cubic-bezier(0.22, 0.8, 0.22, 1)',
+      fill: 'forwards',
+    });
+    panelAnim.onfinish = finishClosePanel;
+    panelHideTimer = setTimeout(finishClosePanel, 360);
   }
   $('btn-input').addEventListener('click', () => {
     if (inputPanel.classList.contains('hidden')) {
@@ -695,6 +734,23 @@
       if (document.activeElement !== draft) document.body.classList.remove('typing');
     }, 150);
   });
+  draft.addEventListener('focusout', (e) => {
+    if (closingPanel) return;
+    const next = e.relatedTarget;
+    if (next && inputPanel.contains(next)) return;
+    requestAnimationFrame(() => {
+      if (closingPanel || inputPanel.classList.contains('hidden')) return;
+      if (performance.now() < panelButtonPressUntil) return;
+      if (document.activeElement === draft) return;
+      if (document.activeElement && inputPanel.contains(document.activeElement)) return;
+      // iOS keyboard dismiss without blurring the textarea arrives late via visualViewport;
+      // when focus does leave, mirror the keyboard's downward motion immediately.
+      closeInputPanel(true);
+    });
+  });
+  inputPanel.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) panelButtonPressUntil = performance.now() + 600;
+  }, true);
 
   // Keep the textarea focused (and the iOS keyboard up) when tapping buttons.
   for (const el of document.querySelectorAll('button')) {
