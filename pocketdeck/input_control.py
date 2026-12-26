@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ctypes
 import logging
-import math
 import plistlib
 import shutil
 import subprocess
@@ -425,8 +424,6 @@ class InputController:
         self._launchpad_desired_open = False
         self._screen_zoom_acc = 0.0
         self._last_zoom_warning = 0.0
-        self._zoom_pan_rem_x = 0.0
-        self._zoom_pan_rem_y = 0.0
         # Clear any modifier state left behind by a previous process/gesture.
         self._clear_modifiers()
 
@@ -569,7 +566,6 @@ class InputController:
 
     def _pan_axis(
         self,
-        axis: str,
         origin: float,
         min_origin: float,
         max_origin: float,
@@ -577,79 +573,53 @@ class InputController:
         hi_edge: float,
         pos: float,
         delta: int,
-        factor: float,
     ) -> tuple[float, float, bool]:
-        """Apply edge panning for one axis; returns (new_pos, new_origin, changed)."""
-        rem_attr = "_zoom_pan_rem_x" if axis == "x" else "_zoom_pan_rem_y"
+        """Apply edge panning for one axis; returns (new_pos, new_origin, changed).
+
+        Coordinates here are Accessibility Zoom *content* coordinates (the
+        same space as CGEvent locations and the SkyLight zoom origin). The
+        visible viewport is [origin - half, origin + half]; the pointer must
+        stay inside that rectangle, not merely inside the physical display.
+        """
         if delta == 0:
             return pos, origin, False
         target = pos + delta
         if lo_edge <= target <= hi_edge:
-            setattr(self, rem_attr, 0.0)
             return target, origin, False
 
         if target < lo_edge:
             if origin <= min_origin:
-                setattr(self, rem_attr, 0.0)
                 return target, origin, False
-            overflow = target - lo_edge  # negative screen px beyond edge
-            cap = (min_origin - origin) * factor  # negative screen px to pan edge
-            residual = getattr(self, rem_attr)
-            if residual and overflow and (residual > 0) != (overflow > 0):
-                residual = 0.0
-            total = overflow + residual
-            if total <= cap:
-                leftover = total - cap
-                setattr(self, rem_attr, 0.0)
-                return lo_edge + leftover, min_origin, True
-            new_origin_f = origin + total / factor
-            new_origin = math.ceil(new_origin_f)
-            new_origin = max(min_origin, min(max_origin, new_origin))
-            if new_origin == min_origin:
-                setattr(self, rem_attr, 0.0)
-                return lo_edge, new_origin, True
-            consumed = (new_origin - origin) * factor
-            setattr(self, rem_attr, total - consumed)
-            return lo_edge, new_origin, True
+            overflow = target - lo_edge  # negative content units past edge
+            room = origin - min_origin     # positive content units available
+            pan = max(overflow, -room)
+            if pan == 0.0:
+                return target, origin, False
+            return target, origin + pan, True
 
-        # target > hi_edge
         if origin >= max_origin:
-            setattr(self, rem_attr, 0.0)
             return target, origin, False
-        overflow = target - hi_edge  # positive screen px beyond edge
-        cap = (max_origin - origin) * factor  # positive screen px to pan edge
-        residual = getattr(self, rem_attr)
-        if residual and overflow and (residual > 0) != (overflow > 0):
-            residual = 0.0
-        total = overflow + residual
-        if total >= cap:
-            leftover = total - cap
-            setattr(self, rem_attr, 0.0)
-            return hi_edge + leftover, max_origin, True
-        new_origin_f = origin + total / factor
-        new_origin = math.floor(new_origin_f)
-        new_origin = max(min_origin, min(max_origin, new_origin))
-        if new_origin == max_origin:
-            setattr(self, rem_attr, 0.0)
-            return hi_edge, new_origin, True
-        consumed = (new_origin - origin) * factor
-        setattr(self, rem_attr, total - consumed)
-        return hi_edge, new_origin, True
+        overflow = target - hi_edge
+        room = max_origin - origin
+        pan = min(overflow, room)
+        if pan == 0.0:
+            return target, origin, False
+        return target, origin + pan, True
 
     def _zoom_edge_pan(
         self, x: float, y: float, ix: int, iy: int
     ) -> tuple[float, float, bool]:
-        """When zoomed, pan the magnified viewport at the screen edge instead of
-        letting the pointer cross into another display too early.
+        """When zoomed, pan the magnified viewport at the visible edge instead
+        of letting the real pointer leave the magnified region early.
 
-        Returns (new_x, new_y, zoomed). When zoomed is true the caller must not
-        set mouse delta fields, because macOS would also edge-pan on them and
-        double-pan against the SkyLight viewport update.
+        The real pointer (CGEvent location) is in content coordinates. Its
+        on-screen position is (real - viewport_origin) * factor + display
+        centre. When it reaches the edge of the visible viewport, moving the
+        viewport origin by the same content delta keeps the pointer pinned to
+        that edge on screen while the magnified content pans underneath it.
         """
         display = _AccessibilityZoom.display_at(x, y)
         if display is None:
-            self._zoom_pan_rem_x = 0.0
-            self._zoom_pan_rem_y = 0.0
             return x + ix, y + iy, False
         did, bx, by, bw, bh = display
         params = _AccessibilityZoom.parameters(did)
@@ -657,35 +627,32 @@ class InputController:
             return x + ix, y + iy, False
         ox, oy, factor = params
         if factor <= 1.001:
-            self._zoom_pan_rem_x = 0.0
-            self._zoom_pan_rem_y = 0.0
             return x + ix, y + iy, False
 
         half_w = bw / (2.0 * factor)
         half_h = bh / (2.0 * factor)
-        min_ox = math.ceil(bx + half_w)
-        max_ox = math.floor(bx + bw - half_w)
-        min_oy = math.ceil(by + half_h)
-        max_oy = math.floor(by + bh - half_h)
+        min_ox = bx + half_w
+        max_ox = bx + bw - half_w
+        min_oy = by + half_h
+        max_oy = by + bh - half_h
         if min_ox > max_ox:
-            min_ox = max_ox = math.floor(bx + bw / 2.0)
+            min_ox = max_ox = bx + bw / 2.0
         if min_oy > max_oy:
-            min_oy = max_oy = math.floor(by + bh / 2.0)
+            min_oy = max_oy = by + bh / 2.0
 
-        x_max = bx + bw - 1.0
-        y_max = by + bh - 1.0
-        # Keep the pointer visibly inside the display while it is pinning at
-        # an edge to pan the zoomed viewport; otherwise it disappears right at
-        # the bezel and the user loses track of where the cursor is.
-        margin_x = min(self.ZOOM_EDGE_MARGIN, bw / 4.0)
-        margin_y = min(self.ZOOM_EDGE_MARGIN, bh / 4.0)
+        # Keep the on-screen pointer ZOOM_EDGE_MARGIN pixels inside the
+        # physical display while pinned; convert that inset to content units.
+        margin_cx = min(self.ZOOM_EDGE_MARGIN / factor, half_w * 0.5)
+        margin_cy = min(self.ZOOM_EDGE_MARGIN / factor, half_h * 0.5)
         nx, nox, x_changed = self._pan_axis(
-            "x", ox, float(min_ox), float(max_ox),
-            bx + margin_x, x_max - margin_x, x, ix, factor
+            ox, min_ox, max_ox,
+            ox - half_w + margin_cx, ox + half_w - margin_cx,
+            x, ix,
         )
         ny, noy, y_changed = self._pan_axis(
-            "y", oy, float(min_oy), float(max_oy),
-            by + margin_y, y_max - margin_y, y, iy, factor
+            oy, min_oy, max_oy,
+            oy - half_h + margin_cy, oy + half_h - margin_cy,
+            y, iy,
         )
         if x_changed or y_changed:
             _AccessibilityZoom.set_origin(did, nox, noy, factor)
@@ -693,13 +660,13 @@ class InputController:
         # If the final point is outside every active display (the outer edge
         # of the whole desktop), keep the pointer clamped to this display's
         # edge rather than letting it disappear into empty coordinate space.
+        x_max = bx + bw - 1.0
+        y_max = by + bh - 1.0
         if _AccessibilityZoom.display_at(nx, ny) is None:
             if nx < bx or nx > x_max:
                 nx = min(max(nx, bx), x_max)
-                self._zoom_pan_rem_x = 0.0
             if ny < by or ny > y_max:
                 ny = min(max(ny, by), y_max)
-                self._zoom_pan_rem_y = 0.0
         return nx, ny, True
 
     def move(self, dx: float, dy: float) -> None:
