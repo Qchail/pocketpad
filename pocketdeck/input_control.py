@@ -95,6 +95,31 @@ _MODIFIER_UP_CODES = (55, 56, 58, 59, 63)
 _CLICK_DOWN = (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventRightMouseDown)
 _CLICK_UP = (Quartz.kCGEventLeftMouseUp, Quartz.kCGEventRightMouseUp)
 
+_screen_zoom_pref_at = 0.0
+_screen_zoom_pref = False
+
+
+def _screen_zoom_hotkeys_enabled() -> bool:
+    """Check once in a while whether macOS Accessibility Zoom hotkeys are on."""
+    global _screen_zoom_pref_at, _screen_zoom_pref
+    now = time.monotonic()
+    if now - _screen_zoom_pref_at < 2.0:
+        return _screen_zoom_pref
+    _screen_zoom_pref_at = now
+    try:
+        res = subprocess.run(
+            ["defaults", "read", "com.apple.universalaccess", "closeViewHotkeysEnabled"],
+            capture_output=True,
+            text=True,
+            timeout=1,
+        )
+        _screen_zoom_pref = res.returncode == 0 and res.stdout.strip() in (
+            "1", "true", "TRUE", "YES"
+        )
+    except Exception:
+        _screen_zoom_pref = False
+    return _screen_zoom_pref
+
 
 def accessibility_trusted() -> bool:
     """True if this process may post synthetic input events to the system."""
@@ -282,6 +307,7 @@ class InputController:
     """
 
     MAX_STEP = 4000
+    SCREEN_ZOOM_STEP_PX = 12.0
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -294,6 +320,8 @@ class InputController:
         self._swipe_native = False
         self._last_launchpad_toggle = 0.0
         self._launchpad_desired_open = False
+        self._screen_zoom_acc = 0.0
+        self._last_zoom_warning = 0.0
         # Clear any modifier state left behind by a previous process/gesture.
         self._clear_modifiers()
 
@@ -522,16 +550,51 @@ class InputController:
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
 
     def zoom(self, dy: float) -> None:
-        """Cmd + wheel: zooms in most macOS apps and browsers."""
-        v = max(-300, min(300, int(round(float(dy) * 2))))
-        if v == 0:
+        """Two-finger pinch → macOS Accessibility screen zoom.
+
+        Uses the system-wide screen magnifier (⌥⌘= / ⌥⌘-), not app zoom or a
+        display-resolution change. Requires “Use keyboard shortcuts to zoom”
+        in System Settings → Accessibility → Zoom.
+        """
+        try:
+            dy = float(dy)
+        except (TypeError, ValueError):
             return
+        if not dy:
+            return
+        enabled = _screen_zoom_hotkeys_enabled()
         with self._lock:
-            ev = Quartz.CGEventCreateScrollWheelEvent(
-                None, Quartz.kCGScrollEventUnitPixel, 1, v
+            # A direction change starts a fresh pinch instead of spending the
+            # old residual first.
+            if self._screen_zoom_acc and (self._screen_zoom_acc > 0) != (dy > 0):
+                self._screen_zoom_acc = 0.0
+            acc = max(-72.0, min(72.0, self._screen_zoom_acc + dy))
+            step = self.SCREEN_ZOOM_STEP_PX
+            raw_steps = int(acc / step)
+            self._screen_zoom_acc = acc - raw_steps * step
+            if raw_steps == 0:
+                return
+            if not enabled:
+                now = time.monotonic()
+                if now - self._last_zoom_warning > 30:
+                    self._last_zoom_warning = now
+                    log.warning(
+                        "screen zoom skipped: enable System Settings → "
+                        "Accessibility → Zoom → Use keyboard shortcuts to zoom"
+                    )
+                return
+            steps = max(-4, min(4, raw_steps))
+            code = 24 if steps > 0 else 27  # = / -
+            flags = (
+                Quartz.kCGEventFlagMaskCommand
+                | Quartz.kCGEventFlagMaskAlternate
             )
-            Quartz.CGEventSetFlags(ev, Quartz.kCGEventFlagMaskCommand)
-            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+            for _ in range(abs(steps)):
+                for is_down in (True, False):
+                    ev = Quartz.CGEventCreateKeyboardEvent(None, code, is_down)
+                    Quartz.CGEventSetFlags(ev, flags)
+                    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+                    time.sleep(0.025)
 
     # --------------------------------------------------------------- keyboard
     def key(self, combo: str) -> None:

@@ -807,7 +807,8 @@
       const inv = settings.scrollInvert ? -1 : 1;
       const sens = Number(settings.scrollSens) || 1;
 
-      // Pinch: change in finger spread zooms (Cmd + wheel on the Mac).
+      // Pinch: change in finger spread zooms the whole Mac screen
+      // (macOS Accessibility Zoom via Cmd+Opt+=/- on the Mac).
       const sp = spread();
       const dSpread = sp - twoState.lastSpread;
       twoState.lastSpread = sp;
@@ -816,7 +817,7 @@
         if (Math.abs(twoState.zoomAcc) >= 4) {
           const z = Math.round(twoState.zoomAcc);
           twoState.zoomAcc -= z;
-          send({ type: 'zoom', dy: z * (settings.scrollInvert ? -1 : 1) });
+          send({ type: 'zoom', dy: z });
         }
       }
 

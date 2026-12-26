@@ -20,7 +20,7 @@ Turn your iPhone into a **full-screen MacBook-style trackpad and voice keyboard*
 | Drag | double-tap, then hold and move | LeftMouseDown, MouseDragged…, LeftMouseUp on lift |
 | Right click | 1-finger long press (≥380 ms) | RightMouseDown + Up |
 | Scroll | 2-finger slide (vertical + horizontal, momentum) | pixel ScrollWheel (direction configurable) |
-| Zoom | 2-finger pinch | `⌘` + wheel |
+| Screen zoom | 2-finger pinch | macOS Accessibility Zoom (`⌥⌘=` / `⌥⌘-`) |
 | Mission Control / Exposé | 3-finger swipe up / down | `Ctrl+Up` / `Ctrl+Down` |
 | Switch spaces | 3-finger swipe left / right | `Ctrl+Left` / `Ctrl+Right` |
 | Voice / text | type with iOS keyboard dictation, tap 发送 | `pbcopy` → `⌘V` → optional `⏎` → restore clipboard |
@@ -30,7 +30,7 @@ Phone UI: full-screen touchpad, floating top bar for status + 「⌨ 输入」pa
 
 ## Quick start (Mac)
 
-Requirements: macOS, Python 3.10+ (tested on 3.15), `openssl` (or `mkcert`), and **Accessibility permission** for the terminal app you launch from.
+Requirements: macOS, Python 3.10+ (tested on 3.15), `openssl` (or `mkcert`), and **Accessibility permission** for the terminal app you launch from. Pinch-to-zoom uses macOS system screen zoom: enable **系统设置 → 辅助功能 → 缩放 → 使用键盘快捷键来缩放** (⌥⌘= / ⌥⌘-).
 
 ```bash
 cd /Users/qchailqin/orca/projects/PocketDeck
