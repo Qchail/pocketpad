@@ -209,7 +209,6 @@ textarea:focus {
   border-color: #0ea5e9;
   color: white;
   font-weight: 700;
-  flex: 1.3;
 }
 .flash-anim { animation: flash .25s; }
 @keyframes flash {
