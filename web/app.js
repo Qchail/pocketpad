@@ -33,7 +33,14 @@
     const kbOffset = Math.max(0, window.innerHeight - (vv.offsetTop + vv.height));
     root.style.setProperty('--kb-offset', `${Math.round(kbOffset)}px`);
     root.style.setProperty('--vv-height', `${Math.round(vv.height)}px`);
-    document.body.classList.toggle('keyboard-open', kbOffset > 60);
+    const kbOpen = kbOffset > 60;
+    const wasOpen = document.body.classList.contains('keyboard-open');
+    document.body.classList.toggle('keyboard-open', kbOpen);
+    // Dismissing the keyboard (keyboard down button / swipe) closes the input panel too.
+    if (wasOpen && !kbOpen) {
+      const panel = $('input-panel');
+      if (panel && !panel.classList.contains('hidden')) closeInputPanel();
+    }
   }
   if (vv) {
     vv.addEventListener('resize', syncViewport);
