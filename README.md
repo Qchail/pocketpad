@@ -1,30 +1,32 @@
 # PocketDeck
 
-Turn your iPhone into a **gyro air-mouse, touchpad and voice keyboard** for your Mac — so you can lean back in your chair and web-code from your phone.
+Turn your iPhone into a **full-screen MacBook-style trackpad and voice keyboard** for your Mac — so you can lean back in your chair and web-code from your phone.
 
-握在手里的 iPhone 就是遥控器：移动手机移动 Mac 光标，轻点/拖拽/双指滚动像触控板，对着手机键盘听写、点「发送」直接把文字粘贴进 Mac 当前输入框并回车。无需安装 App，Safari 打开即可。
+握在手里的 iPhone 整块屏幕就是 Mac 触控板：单指移动/轻点/长按拖拽，双指滚动/捏合缩放/轻点右键，三指滑动切换桌面与调度中心；需要打字时点右上角「⌨ 输入」，对着 iOS 键盘听写、点「发送」直接把文字粘贴进 Mac 当前输入框并回车。无需安装 App，Safari 打开即可。
 
 ## Why this design
 
 - **No iOS app, no signing.** The phone runs a PWA (plain HTML/JS) served by a local HTTPS + WebSocket server on the Mac. Works for 8 days? No — no expiry, no provisioning profile.
 - **Voice reuses the iOS keyboard's built-in dictation** (Siri engine, 中文/English, offline-capable). The server only bridges text → clipboard → `⌘V` → optional `⏎`, never streaming audio. No Whisper, no audio upload.
-- **Gyro air-mouse via `deviceMotion.rotationRate`** (angular velocity, dead-zone + low-pass + delta integration), not absolute `alpha/beta/gamma` which are noisy and gimbal-locked.
 - **All events batched per animation frame** so the WebSocket is never flooded.
 
 ## Features (MVP)
 
 | Feature | Phone gesture | Mac action |
 | --- | --- | --- |
-| Move cursor | 1-finger drag on touchpad, or tilt/move phone with 体感空鼠 on | `CGEventCreateMouseEvent` MouseMoved |
+| Move cursor | 1-finger drag anywhere on the full-screen pad | `CGEventCreateMouseEvent` MouseMoved |
 | Left click | 1-finger tap | LeftMouseDown + Up |
 | Double click | two quick taps | Left down/up with clickState 1,2 |
 | Drag | 1-finger long-press (360 ms), then move | LeftMouseDown, MouseDragged…, LeftMouseUp on lift |
 | Right click | 2-finger tap | RightMouseDown + Up |
-| Scroll | 2-finger vertical slide | pixel ScrollWheel (direction configurable) |
+| Scroll | 2-finger slide (vertical + horizontal, momentum) | pixel ScrollWheel (direction configurable) |
+| Zoom | 2-finger pinch | `⌘` + wheel |
+| Mission Control / Exposé | 3-finger swipe up / down | `Ctrl+Up` / `Ctrl+Down` |
+| Switch spaces | 3-finger swipe left / right | `Ctrl+Left` / `Ctrl+Right` |
 | Voice / text | type with iOS keyboard dictation, tap 发送 | `pbcopy` → `⌘V` → optional `⏎` → restore clipboard |
 | Keys | 删除 / Esc / ⏎ buttons, 仅粘贴 | Backspace / Escape / Return |
 
-Phone UI: settings sheet for touchpad sensitivity, gyro sensitivity, gyro X/Y invert, scroll invert, auto-Enter after send. Screen Wake Lock keeps the page alive; the phone stays connected with auto-reconnect.
+Phone UI: full-screen touchpad, floating top bar for status + 「⌨ 输入」panel + settings; settings sheet for touchpad sensitivity, scroll sensitivity, scroll invert, auto-Enter after send. Screen Wake Lock keeps the page alive; the phone stays connected with auto-reconnect.
 
 ## Quick start (Mac)
 
@@ -40,7 +42,7 @@ cd /Users/qchailqin/orca/projects/PocketDeck
 ```
   [QR code]
 
-  [推荐·体感/语音]  https://192.168.1.20:47800/?t=4f3a...
+  [推荐·语音与PWA]  https://192.168.1.20:47800/?t=4f3a...
   [纯HTTP·仅触控/键盘] http://192.168.1.20:47801/?t=4f3a...
 ```
 
@@ -53,16 +55,16 @@ Useful flags: `--check` (print IPs, cert mode, AX permission, token), `--regener
 1. **Accessibility (辅助功能)** — without it the server cannot synthesize mouse/keyboard events. It will print an AX warning; grant it to the terminal you run `run.sh` from:
    *System Settings → Privacy & Security → Accessibility →* enable Terminal / iTerm / Orca. Then restart `run.sh`. Verify with `./run.sh --check` (`accessibility: granted`).
    *(Synthetic events are also dropped while a Secure Input password field is focused.)*
-2. **HTTPS trust on the phone** — gyroscope (`DeviceMotionEvent`) and any microphone APIs only work in a secure context. 
+2. **HTTPS trust on the phone** — recommended for the PWA and secure-only APIs. 
    - **Best:** install [mkcert](https://github.com/FiloSottile/mkcert) (`brew install mkcert`), then restart `./run.sh` (it auto-switches to mkcert and prints the CA path). On the iPhone scan the second QR in the banner (or open `http://<mac-ip>:47801/ca.mobileconfig`), allow the profile download, install it via *Settings → Downloaded Profile* (or *General → VPN & Device Management*) — it is named **PocketDeck Root CA**, signed by `mkcert …` — then enable full trust in *Settings → General → About → Certificate Trust Settings* (the entry is the mkcert certificate). Fully trusted, no warnings. (`/ca.pem` is also available as a plain certificate download.) On the Mac itself, `mkcert -install` trusts the CA for desktop browsers.
-   - **Without mkcert:** a self-signed cert is generated. On iPhone Safari tap *Show Details → Visit this website*, which allows motion sensors in iOS 13+ after a tap. If gyro still reports "授权失败/不支持", tap the address bar "aA" → Website Settings and check Motion & Orientation Access, or trust the CA as above.
+   - **Without mkcert:** a self-signed cert is generated. On iPhone Safari tap *Show Details → Visit this website* once.
 3. **Local Network** (iOS 14+) — allow when Safari asks.
 
 ## Using it
 
 1. Start `./run.sh`, scan the terminal QR code with the iPhone Camera app.
 2. **Touchpad:** drag a finger to move the cursor; tap to click; hold ~0.4 s then move to drag-and-drop; two-finger tap = right-click; two-finger slide = scroll.
-3. **体感空鼠:** tap the button, allow Motion & Orientation access. Rotate your wrist left/right and tilt up/down to steer the cursor; still tap the touchpad to click.
+3. **输入文字:** 点右上角「⌨ 输入」展开输入面板，点文本框弹出键盘并用 🎤 听写，点「发送」粘贴到 Mac 当前输入框。
 4. **Voice:** tap the textarea → iPhone keyboard appears → tap the 🎤 dictation key → speak → tap 发送. The text is pasted into whatever Mac field is focused, then Returns (configurable). Tap 收起键盘 to bring back the touchpad. 仅粘贴 pastes without Enter; 🗑 清空 only clears the phone draft.
 
 ## Configuration
@@ -89,7 +91,7 @@ Server state lives in `~/.config/pocketdeck/`: `state.json` (token), `cert.pem` 
 
 ## Research notes (why not off-the-shelf?)
 
-Existing open-source options were surveyed (GitHub API, Nov 2026): no project combines iPhone gyro air-mouse + Mac touchpad + phone-dictation-to-Mac paste. Closest: `rahatsagor/CmdPalm` (macOS 15+ Apple Silicon, browser touchpad + voice typing, AGPL-3.0 — no iPhone gyro, license too restrictive to copy), `diegoyleowu/VoiceBridge` (macOS voice paste+Cmd+V+Enter, MIT — needs separate voice input), `yaozixi79-netizen/air-remote` (Android/Windows gyro). PocketDeck implements the missing Mac/iPhone path.
+Existing open-source options were surveyed (GitHub API, Nov 2026): no project combines a full-screen iPhone trackpad with MacBook-style gestures + phone-dictation-to-Mac paste. Closest: `rahatsagor/CmdPalm` (macOS 15+ Apple Silicon, browser touchpad + voice typing, AGPL-3.0, license too restrictive to copy), `diegoyleowu/VoiceBridge` (macOS voice paste+Cmd+V+Enter, MIT — needs separate voice input), `yaozixi79-netizen/air-remote` (Android/Windows). PocketDeck implements the missing Mac/iPhone path.
 
 ## Project layout
 
@@ -102,9 +104,9 @@ PocketDeck/
 │  ├─ input_control.py  # Quartz mouse/keyboard synthesis, AX check
 │  └─ server.py         # aiohttp HTTPS + HTTP + WebSocket server
 ├─ web/
-│  ├─ index.html        # phone UI (touchpad, gyro toggle, voice box, settings)
+│  ├─ index.html        # phone UI (full-screen touchpad, collapsible input panel, settings)
 │  ├─ style.css
-│  ├─ app.js            # touch/gyro handling, WS protocol, dictation handoff
+│  ├─ app.js            # touch gestures, WS protocol, dictation handoff
 │  ├─ manifest.webmanifest / icon.svg  # PWA "Add to Home Screen"
 ├─ docs/DESIGN.md       # architecture & protocol
 ├─ run.sh               # one-command launcher

@@ -6,7 +6,6 @@
 ┌──────────────────────── iPhone (Safari / PWA) ─────────────────────────┐
 │  web/app.js                                                            │
 │  ├─ touchpad: Pointer Events (multi-pointer state machine)             │
-│  ├─ gyro: devicemotion.rotationRate → dead-zone → low-pass → integrate │
 │  ├─ voice: textarea ← iOS keyboard dictation; 发送 button              │
 │  └─ all deltas batched once per requestAnimationFrame → WebSocket      │
 └───────────────────────────────┬────────────────────────────────────────┘
@@ -23,7 +22,7 @@
 
 Why this shape:
 
-* **Https is mandatory, not optional.** iOS grants `DeviceMotionEvent.requestPermission()` and secure-only APIs only to secure origins. We serve real HTTPS on the LAN with a certificate carrying every local IPv4 (and `localhost`, `.local`) as SANs, so either mkcert-trusted or one-tap "visit anyway" works. A plain HTTP port stays up only as a fallback for touchpad/paste on networks where TLS is blocked.
+* **Https is the default, HTTP stays as fallback.** Secure origins are needed for PWA install/secure-only APIs and let Safari persist the app nicely; touchpad/paste still work over the HTTP port. We serve real HTTPS on the LAN with a certificate carrying every local IPv4 (and `localhost`, `.local`) as SANs, so either mkcert-trusted or one-tap "visit anyway" works. A plain HTTP port stays up only as a fallback for touchpad/paste on networks where TLS is blocked.
 * **Python + pyobjc over Swift** for the MVP: no Xcode project, no codesigning/entitlement cycle — the only OS-level requirement is the Accessibility (TCC) grant for the terminal process. The native Swift menu-bar app is a later distribution wrapper around the same protocol.
 * **Phone keyboard dictation over Whisper.** The user asked "对着手机说话 → 输入到对话框". Reusing the iOS keyboard's Siri dictation gives free, accurate, offline-capable 中文/English speech-to-text inside an ordinary `<textarea>`; we only need to ship text across. No audio capture, no model download, no privacy concern. (Streaming audio with `Speech` framework is a future option for languages without iOS dictation.)
 * **All input synthesized on the Mac**, never as browser DOM events. That's what lets one phone drive any app — terminal, VS Code, browser — wherever the Mac's focus is.
@@ -51,7 +50,6 @@ Client-side batching: the touchpad only accumulates `moveX/moveY/scrollAccX/scro
 
 * **Pointer Events** with `pointerId` map; `touch-action: none` on the pad.
 * State machine: 1 pointer → drag/click; 1 pointer held ≥ 360 ms without moving >14 px → drag-lock (sends `down`); 2 pointers → centroid-based 2D scroll with momentum (v×0.94/frame) and pinch zoom (finger spread → `zoom`); 2-finger quick tap (<420 ms, <12 px travel) → right click; ≥3 pointers → swipe fires a `gesture` once the centroid travels >55 px on the dominant axis, remaining fingers are suppressed (`mode='done'`) so they never become a click/scroll; quick single taps within 300 ms and 40 px → double click. `scrollSens` (0.3–3.0, was missing from DEFAULTS → `undefined` made scroll accumulator NaN, the 2026-12-26 two-finger-scroll bug) is now in DEFAULTS and exposed in the settings sheet.
-* **Gyro:** `rotationRate.gamma` (yaw, left/right wrist rotation) → cursor X, `rotationRate.beta` (pitch, tilt) → cursor Y; dead-zone 1.2 °/s; EMA α=0.45; `px = rate × 7.5 × gyroSens × dt`. X/Y inversion switches are exposed because phone-holding orientation varies. iOS permission is requested inside the button's click handler (`DeviceMotionEvent.requestPermission`).
 * **Voice flow:** focus textarea → iOS shows keyboard → user taps its dictation mic → speaks → taps 发送. The app blurs/hides the keyboard only when the user taps 收起键盘, so the keyboard never collapses when moving between 发送 / 清空 / 删除.
 * **Wake lock:** `navigator.wakeLock.request('screen')` on load and on every visibility change / pointerdown; rejected silently if unavailable. At ~6 %/h it keeps the page alive while you're in the chair.
 * **PWA:** manifest + SVG icon enable Add to Home Screen; token is captured from `?t=` once and kept in `localStorage`, then stripped from the URL.
@@ -82,9 +80,8 @@ Client-side batching: the touchpad only accumulates `moveX/moveY/scrollAccX/scro
 
 * Swap `InputController` for a remote-agent transport (e.g. a small daemon on another Mac) — protocol is transport-agnostic JSON.
 * Add `combo`/`text` buttons to the phone UI by sending existing `key`/`paste` messages; no server changes.
-* Replace rotation-rate gyro with `CMDeviceMotion` in a native wrapper for attitude-based absolute pointing.
 * Add mDNS advertisement (`zeroconf`) and `/qr.svg` for pair-once UX.
 
 ## History
 
-Derived from a Nov 2026 design session after surveying open-source phone-remote projects (CmdPalm, VoiceBridge, AirDeck, air-remote, AirType, KDE Connect, OpenCouchpad). MVP scope: gyro air-mouse + touchpad (move/click/double/drag/right-click/scroll) + iOS-dictation-to-Mac paste with optional Return + phone/app settings + one-command launch.
+Derived from a Nov 2026 design session after surveying open-source phone-remote projects (CmdPalm, VoiceBridge, AirDeck, air-remote, AirType, KDE Connect, OpenCouchpad). MVP scope: full-screen MacBook-style trackpad (move/click/double/drag/right-click/2D scroll/pinch zoom/3-finger swipes) + collapsible iOS-dictation-to-Mac paste with optional Return + phone/app settings + one-command launch.

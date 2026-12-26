@@ -1,7 +1,7 @@
 {
   "name": "PocketDeck",
   "short_name": "PocketDeck",
-  "description": "Turn your iPhone into a gyro mouse, touchpad and voice keyboard for your Mac.",
+  "description": "Turn your iPhone into a full-screen MacBook-style trackpad and voice keyboard for your Mac.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

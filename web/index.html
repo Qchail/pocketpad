@@ -22,7 +22,10 @@
         <span>PocketDeck</span>
         <span class="conn" id="conn-label">连接中…</span>
       </div>
-      <button id="btn-settings" class="icon-btn" aria-label="设置">⚙</button>
+      <div class="header-actions">
+        <button id="btn-input" class="icon-btn wide" aria-label="文字语音输入">⌨ 输入</button>
+        <button id="btn-settings" class="icon-btn" aria-label="设置">⚙</button>
+      </div>
     </header>
 
     <main>
@@ -32,19 +35,17 @@
       </section>
 
       <section id="touchpad" class="touchpad" aria-label="触控板">
-        <div class="pad-hint">单指移动/轻点左键/长按拖拽 · 双指滑动滚动/捏合缩放/轻点右键 · 三指滑动切桌面&调度中心</div>
+        <div class="pad-hint">单指移动/轻点 · 双指滚动/捏合缩放/右键 · 三指滑动 · 长按拖拽</div>
         <div class="pad-flash" id="pad-flash"></div>
       </section>
 
-      <section class="card gyro-card">
-        <button id="btn-gyro" class="gyro-btn">🕹 体感空鼠：关</button>
-        <span class="muted" id="gyro-status">未开启</span>
-      </section>
-
-      <section class="card voice-card">
+      <section class="card voice-card hidden" id="input-panel">
         <div class="voice-head">
           <span class="label">语音 / 文字输入</span>
-          <button id="btn-hide-kb" class="link-btn">收起键盘</button>
+          <span class="voice-actions">
+            <button id="btn-hide-kb" class="link-btn">收起键盘</button>
+            <button id="btn-close-input" class="link-btn show">✕ 关闭</button>
+          </span>
         </div>
         <textarea id="draft" rows="3"
           placeholder="点这里弹出键盘，再点键盘上的 🎤 听写…"
@@ -80,16 +81,9 @@
           <input id="set-scroll-sens" type="range" min="0.3" max="3" step="0.1">
           <output id="out-scroll-sens"></output>
         </label>
-        <label class="row">
-          <span>体感灵敏度</span>
-          <input id="set-gyro-sens" type="range" min="0.3" max="3" step="0.1">
-          <output id="out-gyro-sens"></output>
-        </label>
-        <label class="row switch"><span>体感 X 反向（左右）</span><input id="set-gyro-invert-x" type="checkbox"></label>
-        <label class="row switch"><span>体感 Y 反向（上下）</span><input id="set-gyro-invert-y" type="checkbox"></label>
         <label class="row switch"><span>反转滚动方向</span><input id="set-scroll-invert" type="checkbox"></label>
         <label class="row switch"><span>发送时自动按回车</span><input id="set-enter" type="checkbox"></label>
-        <p class="muted small">体感和语音听写需要 HTTPS 打开；辅助功能权限需在 Mac 的系统设置里授予运行服务端的终端/应用。</p>
+        <p class="muted small">语音听写需要 HTTPS 打开；辅助功能权限需在 Mac 的系统设置里授予运行服务端的终端/应用。</p>
       </div>
     </div>
   </div>

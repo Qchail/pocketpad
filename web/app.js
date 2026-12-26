@@ -1,4 +1,4 @@
-/* PocketDeck phone client — touchpad, gyro air-mouse, dictation bridge. */
+/* PocketDeck phone client — full-screen trackpad, dictation bridge. */
 (() => {
   'use strict';
 
@@ -19,9 +19,6 @@
   // ---------------------------------------------------------------- settings
   const DEFAULTS = {
     touchSens: 1.7,
-    gyroSens: 1.0,
-    gyroInvertX: false,
-    gyroInvertY: false,
     scrollSens: 1.0,
     scrollInvert: false,
     enterAfterSend: true,
@@ -102,8 +99,7 @@
     momentum.y = 0;
   }
 
-  function frame(now) {
-    gyroTick(now);
+  function frame() {
     if (moveX || moveY) {
       const ix = Math.round(moveX);
       const iy = Math.round(moveY);
@@ -401,100 +397,27 @@
   pad.addEventListener('pointercancel', onPointerEnd);
   pad.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  // --------------------------------------------------------------------- gyro
-  let gyroActive = false;
-  let gyroRate = null;
-  let gyroLast = 0;
-  const gyroSmooth = { x: 0, y: 0 };
-  const GYRO_GAIN = 7.5; // px per degree of rotation
-  const GYRO_DEADZONE = 1.2; // deg/s
-
-  function setGyroUI(on, msg) {
-    const btn = $('btn-gyro');
-    btn.classList.toggle('on', on);
-    btn.textContent = on ? '🕹 体感空鼠：开' : '🕹 体感空鼠：关';
-    $('gyro-status').textContent = msg || (on ? '移动手机即可移动光标' : '未开启');
-  }
-
-  function onMotion(e) {
-    const r = e.rotationRate;
-    if (!r) return;
-    gyroRate = { alpha: r.alpha || 0, beta: r.beta || 0, gamma: r.gamma || 0 };
-  }
-
-  function gyroTick(now) {
-    if (!gyroActive || !gyroRate) return;
-    const dt = Math.min(Math.max((now - gyroLast) / 1000, 0), 0.05);
-    gyroLast = now;
-    if (dt <= 0) return;
-
-    let yaw = gyroRate.gamma;   // rotating phone left/right around its vertical axis
-    let pitch = gyroRate.beta;  // tilting phone up/down
-    if (Math.abs(yaw) < GYRO_DEADZONE) yaw = 0;
-    if (Math.abs(pitch) < GYRO_DEADZONE) pitch = 0;
-
-    gyroSmooth.x = gyroSmooth.x * 0.55 + yaw * 0.45;
-    gyroSmooth.y = gyroSmooth.y * 0.55 + pitch * 0.45;
-
-    const gain = GYRO_GAIN * settings.gyroSens * dt;
-    let dx = gyroSmooth.x * gain;
-    let dy = gyroSmooth.y * gain;
-    if (settings.gyroInvertX) dx = -dx;
-    if (settings.gyroInvertY) dy = -dy;
-    if (dx || dy) queueMove(dx, dy);
-  }
-
-  async function enableGyro() {
-    if (!window.isSecureContext) {
-      setGyroUI(false, '需通过 HTTPS 打开才能读取陀螺仪');
-      return false;
-    }
-    if (typeof DeviceMotionEvent === 'undefined') {
-      setGyroUI(false, '此浏览器不支持陀螺仪');
-      return false;
-    }
-    try {
-      if (typeof DeviceMotionEvent.requestPermission === 'function') {
-        const res = await DeviceMotionEvent.requestPermission();
-        if (res !== 'granted') {
-          setGyroUI(false, '陀螺仪权限被拒绝（可在 设置→Safari 里重置）');
-          return false;
-        }
-      }
-    } catch (err) {
-      setGyroUI(false, '陀螺仪授权失败：' + (err && err.message ? err.message : err));
-      return false;
-    }
-    window.addEventListener('devicemotion', onMotion, { passive: true });
-    gyroActive = true;
-    gyroLast = performance.now();
-    gyroSmooth.x = 0;
-    gyroSmooth.y = 0;
-    setGyroUI(true);
-    keepAwake();
-    return true;
-  }
-
-  function disableGyro() {
-    gyroActive = false;
-    gyroRate = null;
-    window.removeEventListener('devicemotion', onMotion);
-    setGyroUI(false);
-  }
-
-  $('btn-gyro').addEventListener('click', async () => {
-    if (gyroActive) {
-      disableGyro();
-      return;
-    }
-    $('gyro-status').textContent = '请求权限…';
-    await enableGyro();
-  });
-
   // ---------------------------------------------------------------- voice I/O
   const draft = $('draft');
+  const inputPanel = $('input-panel');
+
+  function openInputPanel() {
+    inputPanel.classList.remove('hidden');
+    keepAwake();
+  }
+  function closeInputPanel() {
+    draft.blur();
+    document.body.classList.remove('typing');
+    inputPanel.classList.add('hidden');
+  }
+  $('btn-input').addEventListener('click', () => {
+    if (inputPanel.classList.contains('hidden')) openInputPanel();
+    else closeInputPanel();
+  });
+  $('btn-close-input').addEventListener('click', closeInputPanel);
 
   draft.addEventListener('focus', () => {
+    openInputPanel();
     document.body.classList.add('typing');
     updateSendLabel();
   });
@@ -568,10 +491,6 @@
     $('out-touch-sens').textContent = Number(settings.touchSens).toFixed(1);
     $('set-scroll-sens').value = settings.scrollSens;
     $('out-scroll-sens').textContent = Number(settings.scrollSens).toFixed(1);
-    $('set-gyro-sens').value = settings.gyroSens;
-    $('out-gyro-sens').textContent = Number(settings.gyroSens).toFixed(1);
-    $('set-gyro-invert-x').checked = !!settings.gyroInvertX;
-    $('set-gyro-invert-y').checked = !!settings.gyroInvertY;
     $('set-scroll-invert').checked = !!settings.scrollInvert;
     $('set-enter').checked = !!settings.enterAfterSend;
     updateSendLabel();
@@ -594,19 +513,6 @@
   $('set-scroll-sens').addEventListener('input', (e) => {
     settings.scrollSens = parseFloat(e.target.value);
     $('out-scroll-sens').textContent = settings.scrollSens.toFixed(1);
-    saveSettings();
-  });
-  $('set-gyro-sens').addEventListener('input', (e) => {
-    settings.gyroSens = parseFloat(e.target.value);
-    $('out-gyro-sens').textContent = settings.gyroSens.toFixed(1);
-    saveSettings();
-  });
-  $('set-gyro-invert-x').addEventListener('change', (e) => {
-    settings.gyroInvertX = e.target.checked;
-    saveSettings();
-  });
-  $('set-gyro-invert-y').addEventListener('change', (e) => {
-    settings.gyroInvertY = e.target.checked;
     saveSettings();
   });
   $('set-scroll-invert').addEventListener('change', (e) => {

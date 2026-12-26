@@ -14,12 +14,12 @@ from .config import Config
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="pocketdeck",
-        description="iPhone → Mac 遥控器：体感空鼠 + 触控板 + 语音听写",
+        description="iPhone → Mac 遥控器：全屏触控板 + 语音听写",
     )
     p.add_argument("--https-port", type=int, default=47800, help="HTTPS 端口（默认 47800）")
     p.add_argument("--http-port", type=int, default=47801, help="HTTP 端口（默认 47801）")
     p.add_argument("--bind", default="0.0.0.0", help="监听地址（默认 0.0.0.0；仅本机用 127.0.0.1）")
-    p.add_argument("--no-https", action="store_true", help="不启用 HTTPS（体感/语音需要 HTTPS）")
+    p.add_argument("--no-https", action="store_true", help="不启用 HTTPS（PWA/语音听写推荐 HTTPS）")
     p.add_argument("--no-http", action="store_true", help="不启用 HTTP 端口")
     p.add_argument("--new-token", action="store_true", help="重新生成配对令牌，旧链接失效")
     p.add_argument("--regenerate-cert", action="store_true", help="强制重新生成 TLS 证书")

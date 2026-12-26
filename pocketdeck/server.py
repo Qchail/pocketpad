@@ -230,7 +230,7 @@ def _print_banner(
         lines.append("")
     if https_port:
         for ip in ips:
-            lines.append(f"    [推荐·体感/语音]  https://{ip}:{https_port}/?t={token}")
+            lines.append(f"    [推荐·语音与PWA]  https://{ip}:{https_port}/?t={token}")
     if http_port:
         for ip in ips:
             lines.append(f"    [纯HTTP·仅触控/键盘] http://{ip}:{http_port}/?t={token}")
@@ -263,7 +263,7 @@ def _print_banner(
             )
     else:
         lines.append(
-            "  证书: 自签名（首次打开点“显示详细信息→继续访问”；若体感拿不到权限，"
+            "  证书: 自签名（首次打开点“显示详细信息→继续访问”；语音听写或PWA建议使用可信证书，"
             "执行 `brew install mkcert` 后重启本服务即可自动切换）"
         )
     if accessibility_trusted():
