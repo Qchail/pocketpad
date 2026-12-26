@@ -121,8 +121,22 @@ def _print_banner(
     token = config.token
     ips = local_ipv4_addresses() or ["<电脑的局域网IP>"]
     lines: list[str] = [""]
-    lines.append("  PocketDeck 已启动 — 用 iPhone 的 Safari 打开下面的地址：")
+    primary_url: str | None = None
+    if https_port:
+        primary_url = f"https://{ips[0]}:{https_port}/?t={token}"
+    elif http_port:
+        primary_url = f"http://{ips[0]}:{http_port}/?t={token}"
+
+    lines.append("  PocketDeck 已启动 — 用 iPhone 相机扫下面的二维码，或用 Safari 打开地址：")
     lines.append("")
+    if primary_url:
+        try:
+            from .qrterm import render_terminal_qr
+
+            lines.extend("  " + ln for ln in render_terminal_qr(primary_url).splitlines())
+        except Exception as err:  # QR is a convenience; never block startup
+            lines.append(f"  (二维码生成失败: {err})")
+        lines.append("")
     if https_port:
         for ip in ips:
             lines.append(f"    [推荐·体感/语音]  https://{ip}:{https_port}/?t={token}")

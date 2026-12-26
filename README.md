@@ -35,16 +35,16 @@ cd /Users/qchailqin/orca/projects/PocketDeck
 ./run.sh
 ```
 
-`run.sh` creates `.venv`, installs dependencies, and starts the server. It prints a banner like:
+`run.sh` creates `.venv`, installs dependencies, and starts the server. It prints a terminal **QR code** for the preferred https URL (scan it with the iPhone Camera app), plus the plain URLs as a fallback:
 
 ```
-PocketDeck 0.1.0  (cert: self-signed)
-  token: 4f3a...
-  https://192.168.1.20:47800/?t=4f3a...   ← phone URL (gyro + dictation need HTTPS)
-  http://192.168.1.20:47801/?t=4f3a...    ← fallback (touchpad/paste only)
+  [QR code]
+
+  [推荐·体感/语音]  https://192.168.1.20:47800/?t=4f3a...
+  [纯HTTP·仅触控/键盘] http://192.168.1.20:47801/?t=4f3a...
 ```
 
-Open the **https** URL in iPhone Safari (same Wi-Fi). The `?t=` token is stored in `localStorage` and stripped from the URL, so you can add to Home Screen and open it again without it.
+Scan the QR (or open the **https** URL in iPhone Safari, same Wi-Fi). The `?t=` token is stored in `localStorage` and stripped from the URL, so you can add to Home Screen and open it again without it.
 
 Useful flags: `--check` (print IPs, cert mode, AX permission, token), `--regenerate-cert`, `--new-token`, `--https-port`, `--http-port`, `--no-https`, `-v`.
 
@@ -60,7 +60,7 @@ Useful flags: `--check` (print IPs, cert mode, AX permission, token), `--regener
 
 ## Using it
 
-1. Start `./run.sh`, open the https URL on the phone.
+1. Start `./run.sh`, scan the terminal QR code with the iPhone Camera app.
 2. **Touchpad:** drag a finger to move the cursor; tap to click; hold ~0.4 s then move to drag-and-drop; two-finger tap = right-click; two-finger slide = scroll.
 3. **体感空鼠:** tap the button, allow Motion & Orientation access. Rotate your wrist left/right and tilt up/down to steer the cursor; still tap the touchpad to click.
 4. **Voice:** tap the textarea → iPhone keyboard appears → tap the 🎤 dictation key → speak → tap 发送. The text is pasted into whatever Mac field is focused, then Returns (configurable). Tap 收起键盘 to bring back the touchpad. 仅粘贴 pastes without Enter; 🗑 清空 only clears the phone draft.
