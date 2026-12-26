@@ -702,26 +702,12 @@
     focusDraft();
   });
 
-  $('btn-paste-only').addEventListener('click', () => {
-    const text = draft.value.trim();
-    if (!text) {
-      focusDraft();
-      return;
-    }
-    send({ type: 'paste', text, enter: false });
-    focusDraft();
-  });
-
   $('btn-clear').addEventListener('click', () => {
     draft.value = '';
     focusDraft();
   });
 
   $('btn-hide-kb').addEventListener('click', () => draft.blur());
-
-  for (const el of document.querySelectorAll('[data-key]')) {
-    el.addEventListener('click', () => send({ type: 'key', combo: el.dataset.key }));
-  }
 
   // ----------------------------------------------------------------- settings
   const sheet = $('settings-sheet');
