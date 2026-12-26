@@ -19,7 +19,14 @@ from aiohttp import WSMsgType, web
 from . import __version__
 from .certs import ensure_cert, local_ipv4_addresses
 from .config import Config
-from .focus_watch import cursor_target, focused_editable, is_control_role
+from .focus_watch import (
+    cursor_position,
+    cursor_target,
+    focused_editable,
+    is_control_role,
+    is_hidden_element,
+    point_in_element,
+)
 from .input_control import InputController, accessibility_trusted
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -48,6 +55,7 @@ def make_app(config: Config, controller: InputController) -> web.Application:
     app.router.add_get("/debug", debug_events)
     app["debug_events"] = deque(maxlen=200)
     app["ws_clients"] = set()
+    app["focus_suppress_until"] = 0.0
     app.router.add_get("/ca.pem", ca_cert)
     app.router.add_get("/ca.mobileconfig", ca_mobileconfig)
     app.router.add_get("/ws", websocket)
@@ -87,7 +95,11 @@ async def _focus_watch_loop(app: web.Application) -> None:
             pid, element = hit
             if last is None or pid != last[0] or element != last[1]:
                 last = (pid, element)
-                clients = [c for c in list(app["ws_clients"]) if not c.closed]
+                # A phone-originated click is evaluated synchronously by /tap.
+                # Ignore follow-up focus changes (e.g. an app focusing its chat
+                # box after a sidebar click) for a short window.
+                suppressed = time.monotonic() < app.get("focus_suppress_until", 0.0)
+                clients = [] if suppressed else [c for c in list(app["ws_clients"]) if not c.closed]
                 if clients:
                     log.info("text input focused in pid %s; notifying %d phone(s)", pid, len(clients))
                     for client in clients:
@@ -219,34 +231,44 @@ async def tap_click(request: web.Request) -> web.StreamResponse:
     pool: ThreadPoolExecutor = request.app["input_pool"]
     loop = asyncio.get_running_loop()
 
-    def do_click() -> bool:
+    def do_click() -> tuple[bool, str]:
+        pos = cursor_position()
         hit_editable, hit_role, hit_pid = cursor_target()
         before = None
         if not hit_editable and not is_control_role(hit_role):
             before = focused_editable(hit_pid) if hit_pid is not None else focused_editable()
         controller.handle({"type": "click", "button": button, "count": count})
         if hit_editable:
-            return True
+            return True, "hit-editable"
         if is_control_role(hit_role):
-            return False
-        # Some apps (e.g. Electron terminals) report a generic group/image
-        # under the pointer while focusing a real AXTextField/AXTextArea.
+            return False, f"control:{hit_role or 'unknown'}"
         deadline = time.monotonic() + 0.06
         while True:
             current = focused_editable(hit_pid) if hit_pid is not None else focused_editable()
             if current is not None:
-                if before is None:
-                    return True
-                if current[0] != before[0] or current[1] != before[1]:
-                    return True
-                if hit_pid is not None and current[0] == hit_pid:
-                    return True
+                same = bool(before is not None and current[0] == before[0] and current[1] == before[1])
+                if pos is not None and point_in_element(current[1], pos[0], pos[1], 6.0):
+                    return True, "inside-focused" if same else "changed-focus"
+                # Electron/xterm.js terminals keep focus on an off-screen helper
+                # textarea, so there is no visible frame to test against. Allow
+                # this only when the click hit a generic (non-text) element.
+                if is_hidden_element(current[1]) and hit_role in (
+                    None, "AXGroup", "AXImage", "AXStaticText", "AXUnknown",
+                ):
+                    return True, "hidden-helper"
+                if not same:
+                    return False, "focus-elsewhere"
+                return False, "unchanged-outside"
             if time.monotonic() >= deadline:
                 break
             time.sleep(0.004)
-        return False
+        return False, "no-focus"
 
-    focus = await loop.run_in_executor(pool, do_click)
+    # /tap itself decides whether a phone click landed on an input. Suppress
+    # the async focus watcher so programmatic focus during navigation cannot
+    # falsely open the phone input panel.
+    request.app["focus_suppress_until"] = time.monotonic() + 0.45
+    focus, reason = await loop.run_in_executor(pool, do_click)
     events = request.app["debug_events"]
     events.append({
         "t": round(time.time() % 10000, 2),
@@ -255,6 +277,7 @@ async def tap_click(request: web.Request) -> web.StreamResponse:
         "count": count,
         "sync": True,
         "focus": bool(focus),
+        "reason": reason,
     })
     return web.json_response({"ok": True, "focus": bool(focus)})
 

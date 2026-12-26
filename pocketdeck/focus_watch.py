@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from AppKit import NSWorkspace
@@ -86,6 +87,56 @@ _CONTROL_ROLES = {
 
 def is_control_role(role: str | None) -> bool:
     return role in _CONTROL_ROLES
+
+
+def element_frame(element: Any) -> tuple[float, float, float, float] | None:
+    """Return (x, y, width, height) for an AX element, if available."""
+    if element is None:
+        return None
+    try:
+        perr, pos = AX.AXUIElementCopyAttributeValue(element, "AXPosition", None)
+        serr, size = AX.AXUIElementCopyAttributeValue(element, "AXSize", None)
+        if perr != 0 or serr != 0 or pos is None or size is None:
+            return None
+        okp, point = AX.AXValueGetValue(pos, AX.kAXValueCGPointType, None)
+        oks, sz = AX.AXValueGetValue(size, AX.kAXValueCGSizeType, None)
+        if not okp or not oks:
+            return None
+        x, y = float(point.x), float(point.y)
+        w, h = float(sz.width), float(sz.height)
+        if not all(math.isfinite(v) for v in (x, y, w, h)):
+            return None
+        if w < 0 or h < 0:
+            return None
+        return x, y, w, h
+    except Exception:
+        return None
+
+
+def point_in_element(element: Any, x: float, y: float, pad: float = 0.0) -> bool:
+    frame = element_frame(element)
+    if frame is None:
+        return False
+    ex, ey, ew, eh = frame
+    if ew <= 0 or eh <= 0:
+        return False
+    return ex - pad <= x <= ex + ew + pad and ey - pad <= y <= ey + eh + pad
+
+
+def is_hidden_element(element: Any) -> bool:
+    """True when an AX element has no visible on-screen frame.
+
+    Electron/xterm.js terminals keep focus on an off-screen, zero-size helper
+    textarea. Its AX frame cannot be used to verify the click position, so we
+    identify that case explicitly instead of trusting the bounds.
+    """
+    frame = element_frame(element)
+    if frame is None:
+        return True
+    x, y, w, h = frame
+    if w < 2 or h < 2:
+        return True
+    return x + w <= 0 or y + h <= 0
 
 
 def cursor_target() -> tuple[bool, str | None, int | None]:
