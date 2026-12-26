@@ -722,7 +722,7 @@
       focusDraft();
     } else closeInputPanel();
   });
-  $('btn-close-input').addEventListener('click', closeInputPanel);
+  $('btn-close-input').addEventListener('click', () => closeInputPanel());
 
   draft.addEventListener('focus', () => {
     openInputPanel();
