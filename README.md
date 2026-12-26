@@ -30,7 +30,7 @@ Phone UI: full-screen touchpad, floating top bar for status + 「⌨ 输入」pa
 
 ## Quick start (Mac)
 
-Requirements: macOS, Python 3.10+ (tested on 3.15), `openssl` (or `mkcert`), and **Accessibility permission** for the terminal app you launch from. Pinch-to-zoom uses macOS system screen zoom: enable **系统设置 → 辅助功能 → 缩放 → 使用触控板手势来缩放** (System Settings → Accessibility → Zoom → Use trackpad gesture to zoom).
+Requirements: macOS, Python 3.10+ (tested on 3.15), `openssl` (or `mkcert`), and **Accessibility permission** for the terminal app you launch from. Pinch-to-zoom uses macOS system screen zoom: enable **系统设置 → 辅助功能 → 缩放 → 配合修饰键使用滚动手势缩放** (System Settings → Accessibility → Zoom → Use scroll gesture with modifier keys to zoom).
 
 ```bash
 cd /Users/qchailqin/orca/projects/PocketDeck

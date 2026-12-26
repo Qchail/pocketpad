@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import math
 import plistlib
 import shutil
 import subprocess
@@ -119,6 +120,102 @@ def _screen_zoom_gesture_enabled() -> bool:
     except Exception:
         _screen_zoom_pref = False
     return _screen_zoom_pref
+
+
+class _CGPoint(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+
+class _AccessibilityZoom:
+    """Read/pan the macOS Accessibility Zoom viewport (SkyLight private API)."""
+
+    _ready: bool | None = None
+    _cid: int = 0
+
+    @classmethod
+    def _init(cls) -> bool:
+        if cls._ready is not None:
+            return cls._ready
+        cls._ready = False
+        try:
+            sky = ctypes.CDLL(
+                "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
+            )
+            sky.CGSMainConnectionID.restype = ctypes.c_uint32
+            cls._cid = int(sky.CGSMainConnectionID())
+            get = sky.SLSGetZoomParametersForDisplay
+            get.argtypes = [
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+                ctypes.POINTER(_CGPoint),
+                ctypes.POINTER(ctypes.c_double),
+                ctypes.POINTER(ctypes.c_uint8),
+            ]
+            get.restype = ctypes.c_int
+            set_ = sky.SLSSetZoomParametersForDisplay
+            set_.argtypes = [
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+                ctypes.POINTER(_CGPoint),
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+                ctypes.c_double,
+                ctypes.c_double,
+            ]
+            set_.restype = ctypes.c_int
+            cls._sky = sky
+            cls._ready = True
+        except Exception:
+            cls._ready = False
+        return cls._ready
+
+    @classmethod
+    def display_at(cls, x: float, y: float) -> tuple[int, float, float, float, float] | None:
+        try:
+            err, ids, _count = Quartz.CGGetActiveDisplayList(16, None, None)
+            if err:
+                return None
+            for did in ids:
+                b = Quartz.CGDisplayBounds(did)
+                bx, by = float(b.origin.x), float(b.origin.y)
+                bw, bh = float(b.size.width), float(b.size.height)
+                if bx <= x < bx + bw and by <= y < by + bh:
+                    return int(did), bx, by, bw, bh
+        except Exception:
+            pass
+        return None
+
+    @classmethod
+    def parameters(cls, did: int) -> tuple[float, float, float] | None:
+        if not cls._init():
+            return None
+        try:
+            origin = _CGPoint()
+            factor = ctypes.c_double()
+            flag = ctypes.c_uint8()
+            rc = cls._sky.SLSGetZoomParametersForDisplay(
+                cls._cid, int(did), ctypes.byref(origin),
+                ctypes.byref(factor), ctypes.byref(flag),
+            )
+            if rc != 0:
+                return None
+            return float(origin.x), float(origin.y), float(factor.value)
+        except Exception:
+            return None
+
+    @classmethod
+    def set_origin(cls, did: int, x: float, y: float, factor: float) -> bool:
+        if not cls._init():
+            return False
+        try:
+            origin = _CGPoint(float(x), float(y))
+            rc = cls._sky.SLSSetZoomParametersForDisplay(
+                cls._cid, int(did), ctypes.byref(origin),
+                1, 1, float(factor), 0.0,
+            )
+            return rc == 0
+        except Exception:
+            return False
 
 
 def accessibility_trusted() -> bool:
@@ -325,6 +422,8 @@ class InputController:
         self._launchpad_desired_open = False
         self._screen_zoom_acc = 0.0
         self._last_zoom_warning = 0.0
+        self._zoom_pan_rem_x = 0.0
+        self._zoom_pan_rem_y = 0.0
         # Clear any modifier state left behind by a previous process/gesture.
         self._clear_modifiers()
 
@@ -465,6 +564,134 @@ class InputController:
         # bypass that transform and use normal screen coordinates.
         Quartz.CGEventPost(Quartz.kCGSessionEventTap, ev)
 
+    def _pan_axis(
+        self,
+        axis: str,
+        origin: float,
+        min_origin: float,
+        max_origin: float,
+        lo_edge: float,
+        hi_edge: float,
+        pos: float,
+        delta: int,
+        factor: float,
+    ) -> tuple[float, float, bool]:
+        """Apply edge panning for one axis; returns (new_pos, new_origin, changed)."""
+        rem_attr = "_zoom_pan_rem_x" if axis == "x" else "_zoom_pan_rem_y"
+        if delta == 0:
+            return pos, origin, False
+        target = pos + delta
+        if lo_edge <= target <= hi_edge:
+            setattr(self, rem_attr, 0.0)
+            return target, origin, False
+
+        if target < lo_edge:
+            if origin <= min_origin:
+                setattr(self, rem_attr, 0.0)
+                return target, origin, False
+            overflow = target - lo_edge  # negative screen px beyond edge
+            cap = (min_origin - origin) * factor  # negative screen px to pan edge
+            residual = getattr(self, rem_attr)
+            if residual and overflow and (residual > 0) != (overflow > 0):
+                residual = 0.0
+            total = overflow + residual
+            if total <= cap:
+                leftover = total - cap
+                setattr(self, rem_attr, 0.0)
+                return lo_edge + leftover, min_origin, True
+            new_origin_f = origin + total / factor
+            new_origin = math.ceil(new_origin_f)
+            new_origin = max(min_origin, min(max_origin, new_origin))
+            if new_origin == min_origin:
+                setattr(self, rem_attr, 0.0)
+                return lo_edge, new_origin, True
+            consumed = (new_origin - origin) * factor
+            setattr(self, rem_attr, total - consumed)
+            return lo_edge, new_origin, True
+
+        # target > hi_edge
+        if origin >= max_origin:
+            setattr(self, rem_attr, 0.0)
+            return target, origin, False
+        overflow = target - hi_edge  # positive screen px beyond edge
+        cap = (max_origin - origin) * factor  # positive screen px to pan edge
+        residual = getattr(self, rem_attr)
+        if residual and overflow and (residual > 0) != (overflow > 0):
+            residual = 0.0
+        total = overflow + residual
+        if total >= cap:
+            leftover = total - cap
+            setattr(self, rem_attr, 0.0)
+            return hi_edge + leftover, max_origin, True
+        new_origin_f = origin + total / factor
+        new_origin = math.floor(new_origin_f)
+        new_origin = max(min_origin, min(max_origin, new_origin))
+        if new_origin == max_origin:
+            setattr(self, rem_attr, 0.0)
+            return hi_edge, new_origin, True
+        consumed = (new_origin - origin) * factor
+        setattr(self, rem_attr, total - consumed)
+        return hi_edge, new_origin, True
+
+    def _zoom_edge_pan(
+        self, x: float, y: float, ix: int, iy: int
+    ) -> tuple[float, float, bool]:
+        """When zoomed, pan the magnified viewport at the screen edge instead of
+        letting the pointer cross into another display too early.
+
+        Returns (new_x, new_y, zoomed). When zoomed is true the caller must not
+        set mouse delta fields, because macOS would also edge-pan on them and
+        double-pan against the SkyLight viewport update.
+        """
+        display = _AccessibilityZoom.display_at(x, y)
+        if display is None:
+            self._zoom_pan_rem_x = 0.0
+            self._zoom_pan_rem_y = 0.0
+            return x + ix, y + iy, False
+        did, bx, by, bw, bh = display
+        params = _AccessibilityZoom.parameters(did)
+        if params is None:
+            return x + ix, y + iy, False
+        ox, oy, factor = params
+        if factor <= 1.001:
+            self._zoom_pan_rem_x = 0.0
+            self._zoom_pan_rem_y = 0.0
+            return x + ix, y + iy, False
+
+        half_w = bw / (2.0 * factor)
+        half_h = bh / (2.0 * factor)
+        min_ox = math.ceil(bx + half_w)
+        max_ox = math.floor(bx + bw - half_w)
+        min_oy = math.ceil(by + half_h)
+        max_oy = math.floor(by + bh - half_h)
+        if min_ox > max_ox:
+            min_ox = max_ox = math.floor(bx + bw / 2.0)
+        if min_oy > max_oy:
+            min_oy = max_oy = math.floor(by + bh / 2.0)
+
+        x_max = bx + bw - 1.0
+        y_max = by + bh - 1.0
+        nx, nox, x_changed = self._pan_axis(
+            "x", ox, float(min_ox), float(max_ox), bx, x_max, x, ix, factor
+        )
+        ny, noy, y_changed = self._pan_axis(
+            "y", oy, float(min_oy), float(max_oy), by, y_max, y, iy, factor
+        )
+        if x_changed or y_changed:
+            _AccessibilityZoom.set_origin(did, nox, noy, factor)
+
+        # If the final point is outside every active display (the outer edge
+        # of the whole desktop), keep the pointer clamped to this display's
+        # edge rather than letting it disappear into empty coordinate space.
+        if _AccessibilityZoom.display_at(nx, ny) is None:
+            if nx < bx or nx > x_max:
+                nx = min(max(nx, bx), x_max)
+                self._zoom_pan_rem_x = 0.0
+            if ny < by or ny > y_max:
+                ny = min(max(ny, by), y_max)
+                self._zoom_pan_rem_y = 0.0
+        return nx, ny, True
+
     def move(self, dx: float, dy: float) -> None:
         dx = max(-self.MAX_STEP, min(self.MAX_STEP, float(dx)))
         dy = max(-self.MAX_STEP, min(self.MAX_STEP, float(dy)))
@@ -478,21 +705,25 @@ class InputController:
             self._pending_x -= ix
             self._pending_y -= iy
             x, y = self._position()
-            nx, ny = x + ix, y + iy
+            nx, ny, zoomed = self._zoom_edge_pan(x, y, ix, iy)
+            # While zoomed we pan the viewport via SkyLight, so omit delta
+            # fields (macOS would otherwise edge-pan on them as well and the
+            # two mechanisms would fight).
+            ddx, ddy = (0, 0) if zoomed else (ix, iy)
             if self._left_down:
                 self._post_mouse(
                     Quartz.kCGEventLeftMouseDragged, Quartz.kCGMouseButtonLeft, nx, ny,
-                    dx=ix, dy=iy,
+                    dx=ddx, dy=ddy,
                 )
             elif self._right_down:
                 self._post_mouse(
                     Quartz.kCGEventRightMouseDragged, Quartz.kCGMouseButtonRight, nx, ny,
-                    dx=ix, dy=iy,
+                    dx=ddx, dy=ddy,
                 )
             else:
                 self._post_mouse(
                     Quartz.kCGEventMouseMoved, Quartz.kCGMouseButtonLeft, nx, ny,
-                    dx=ix, dy=iy,
+                    dx=ddx, dy=ddy,
                 )
 
     def click(self, button: str = "left", count: int = 1) -> None:
@@ -581,8 +812,8 @@ class InputController:
 
         Posts native NX_ZOOM gesture events (type 28) that the system's
         Accessibility Zoom listener consumes and animates itself. Requires
-        “Use trackpad/scroll gesture to zoom” in System Settings →
-        Accessibility → Zoom (closeViewScrollWheelToggle=1).
+        “Use scroll gesture with modifier keys to zoom” / 配合修饰键使用滚动手势缩放
+        in System Settings → Accessibility → Zoom (closeViewScrollWheelToggle=1).
         """
         try:
             dy = float(dy)
@@ -596,7 +827,7 @@ class InputController:
                 self._last_zoom_warning = now
                 log.warning(
                     "screen zoom skipped: enable System Settings → "
-                    "Accessibility → Zoom → Use trackpad gesture to zoom"
+                    "Accessibility → Zoom → Use scroll gesture with modifier keys to zoom"
                 )
             return
         with self._lock:
