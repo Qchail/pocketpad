@@ -130,6 +130,8 @@ header > * { pointer-events: auto; }
 }
 .settings-fab:active { transform: scale(.97); }
 #input-panel:not(.hidden) ~ .settings-fab { display: none; }
+/* Align with Safari's bottom-right tab button in browser mode. */
+html.ios-browser .settings-fab { right: calc(35px + env(safe-area-inset-right)); }
 
 main { position: fixed; inset: 0; }
 
