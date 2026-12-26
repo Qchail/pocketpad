@@ -740,7 +740,7 @@
       twoState = {
         startTime: now,
         lastX: c.x, lastY: c.y, lastT: now,
-        moved: 0, zoomAcc: 0,
+        moved: 0, zoomAcc: 0, zoomDir: 0,
         lastSpread: spread(),
         vx: 0, vy: 0,
       };
@@ -807,22 +807,35 @@
       const inv = settings.scrollInvert ? -1 : 1;
       const sens = Number(settings.scrollSens) || 1;
 
-      // Pinch: change in finger spread zooms the whole Mac screen
-      // (macOS Accessibility Zoom via Cmd+Opt+=/- on the Mac).
+      // Pinch: continuous spread delta drives native smooth Accessibility
+      // screen zoom. A per-event deadband + same-direction requirement keeps
+      // resting-finger jitter from accumulating into unwanted zoom.
       const sp = spread();
       const dSpread = sp - twoState.lastSpread;
       twoState.lastSpread = sp;
-      if (Math.abs(dSpread) > 0.8 && Math.abs(dSpread) > moved * 0.9) {
-        twoState.zoomAcc += dSpread;
-        if (Math.abs(twoState.zoomAcc) >= 4) {
-          const z = Math.round(twoState.zoomAcc);
+      const ZOOM_DEADBAND = 1.5;
+      const pinchDominant =
+        Math.abs(dSpread) > ZOOM_DEADBAND && Math.abs(dSpread) > moved * 0.9;
+      if (pinchDominant) {
+        const dir = dSpread > 0 ? 1 : -1;
+        if (twoState.zoomDir !== dir) {
+          twoState.zoomDir = dir;
+          twoState.zoomAcc = 0;
+        }
+        twoState.zoomAcc += dSpread - dir * ZOOM_DEADBAND;
+        const z = Math.trunc(twoState.zoomAcc);
+        if (z !== 0) {
           twoState.zoomAcc -= z;
           send({ type: 'zoom', dy: z });
         }
+      } else {
+        // Stop and drop any partial pinch accumulation while fingers pause.
+        twoState.zoomDir = 0;
+        twoState.zoomAcc = 0;
       }
 
       // Scroll: finger movement moves the content in the same direction.
-      if (twoState.moved > 6 && moved > 0) {
+      if (twoState.moved > 6 && moved > 0 && !pinchDominant) {
         const sx = -ddx * sens * inv;
         const sy = -ddy * sens * inv;
         scrollAccX += sx;

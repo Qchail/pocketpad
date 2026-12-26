@@ -99,8 +99,8 @@ _screen_zoom_pref_at = 0.0
 _screen_zoom_pref = False
 
 
-def _screen_zoom_hotkeys_enabled() -> bool:
-    """Check once in a while whether macOS Accessibility Zoom hotkeys are on."""
+def _screen_zoom_gesture_enabled() -> bool:
+    """Check whether macOS Zoom listens for native pinch/NX_ZOOM gestures."""
     global _screen_zoom_pref_at, _screen_zoom_pref
     now = time.monotonic()
     if now - _screen_zoom_pref_at < 2.0:
@@ -108,7 +108,7 @@ def _screen_zoom_hotkeys_enabled() -> bool:
     _screen_zoom_pref_at = now
     try:
         res = subprocess.run(
-            ["defaults", "read", "com.apple.universalaccess", "closeViewHotkeysEnabled"],
+            ["defaults", "read", "com.apple.universalaccess", "closeViewScrollWheelToggle"],
             capture_output=True,
             text=True,
             timeout=1,
@@ -307,7 +307,10 @@ class InputController:
     """
 
     MAX_STEP = 4000
-    SCREEN_ZOOM_STEP_PX = 12.0
+    # Native NX_ZOOM gesture deltas: 1 delta ≈ 1% zoom factor, multiplied by
+    # this scale from phone-pinch CSS-pixel spread.
+    SCREEN_ZOOM_DELTA_PER_PX = 0.5
+    SCREEN_ZOOM_DELTA_LIMIT = 8
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -574,11 +577,12 @@ class InputController:
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
 
     def zoom(self, dy: float) -> None:
-        """Two-finger pinch → macOS Accessibility screen zoom.
+        """Two-finger pinch → smooth macOS Accessibility screen zoom.
 
-        Uses the system-wide screen magnifier (⌥⌘= / ⌥⌘-), not app zoom or a
-        display-resolution change. Requires “Use keyboard shortcuts to zoom”
-        in System Settings → Accessibility → Zoom.
+        Posts native NX_ZOOM gesture events (type 28) that the system's
+        Accessibility Zoom listener consumes and animates itself. Requires
+        “Use trackpad/scroll gesture to zoom” in System Settings →
+        Accessibility → Zoom (closeViewScrollWheelToggle=1).
         """
         try:
             dy = float(dy)
@@ -586,41 +590,36 @@ class InputController:
             return
         if not dy:
             return
-        enabled = _screen_zoom_hotkeys_enabled()
+        if not _screen_zoom_gesture_enabled():
+            now = time.monotonic()
+            if now - self._last_zoom_warning > 30:
+                self._last_zoom_warning = now
+                log.warning(
+                    "screen zoom skipped: enable System Settings → "
+                    "Accessibility → Zoom → Use trackpad gesture to zoom"
+                )
+            return
         with self._lock:
             # A direction change starts a fresh pinch instead of spending the
             # old residual first.
             if self._screen_zoom_acc and (self._screen_zoom_acc > 0) != (dy > 0):
                 self._screen_zoom_acc = 0.0
-            acc = max(-72.0, min(72.0, self._screen_zoom_acc + dy))
-            step = self.SCREEN_ZOOM_STEP_PX
-            raw_steps = int(acc / step)
-            self._screen_zoom_acc = acc - raw_steps * step
-            if raw_steps == 0:
+            acc = self._screen_zoom_acc + dy * self.SCREEN_ZOOM_DELTA_PER_PX
+            delta = int(acc)
+            self._screen_zoom_acc = acc - delta
+            if delta == 0:
                 return
-            if not enabled:
-                now = time.monotonic()
-                if now - self._last_zoom_warning > 30:
-                    self._last_zoom_warning = now
-                    log.warning(
-                        "screen zoom skipped: enable System Settings → "
-                        "Accessibility → Zoom → Use keyboard shortcuts to zoom"
-                    )
-                return
-            steps = max(-4, min(4, raw_steps))
-            code = 24 if steps > 0 else 27  # = / -
-            flags = (
-                Quartz.kCGEventFlagMaskCommand
-                | Quartz.kCGEventFlagMaskAlternate
-            )
-            for i in range(abs(steps)):
-                self._send_key_events(
-                    code,
-                    flags,
-                    [MODIFIER_KEYCODES["cmd"], MODIFIER_KEYCODES["alt"]],
-                )
-                if i + 1 < abs(steps):
-                    time.sleep(0.06)
+            limit = self.SCREEN_ZOOM_DELTA_LIMIT
+            delta = max(-limit, min(limit, delta))
+            try:
+                ev = Quartz.CGEventCreate(None)
+                Quartz.CGEventSetType(ev, 28)  # NX_ZOOM
+                Quartz.CGEventSetIntegerValueField(ev, 11, delta)  # deltaAxis1
+                loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+                Quartz.CGEventSetLocation(ev, loc)
+                Quartz.CGEventPost(Quartz.kCGSessionEventTap, ev)
+            except Exception as exc:
+                log.warning("screen zoom event failed: %s", exc)
 
     def _send_key_events(
         self, code: int, flags: int, mod_codes: list[int]
