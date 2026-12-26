@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
+import plistlib
 import ssl
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -32,6 +35,7 @@ def make_app(config: Config, controller: InputController) -> web.Application:
     app.router.add_get("/", index)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/ca.pem", ca_cert)
+    app.router.add_get("/ca.mobileconfig", ca_mobileconfig)
     app.router.add_get("/ws", websocket)
     app.router.add_static("/static", WEB_DIR, show_index=False)
     app.on_shutdown.append(_on_shutdown)
@@ -46,19 +50,74 @@ async def index(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
 
-async def ca_cert(request: web.Request) -> web.StreamResponse:
-    """Serve the mkcert root CA so an iPhone can install + trust it."""
+def _load_ca_path(request: web.Request) -> Path | None:
     config: Config = request.app["config"]
-    ca: str | None = None
     meta_file = config.state_dir / "cert-meta.json"
     try:
         ca = json.loads(meta_file.read_text()).get("ca")
     except Exception:
         ca = None
-    if not ca or not Path(ca).exists():
+    if not ca:
+        return None
+    p = Path(ca)
+    return p if p.exists() else None
+
+
+async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
+    """Serve the mkcert root CA wrapped as an iOS configuration profile."""
+    ca_path = _load_ca_path(request)
+    if not ca_path:
+        raise web.HTTPNotFound(text="mkcert root CA not configured")
+    pem = ca_path.read_text()
+    body = "".join(
+        line.strip()
+        for line in pem.splitlines()
+        if line.strip() and not line.startswith("-----")
+    )
+    try:
+        der = base64.b64decode(body)
+    except Exception:
+        raise web.HTTPInternalServerError(text="invalid CA PEM")
+    profile = {
+        "PayloadContent": [
+            {
+                "PayloadCertificateFileName": "PocketDeck-RootCA.cer",
+                "PayloadDescription": "PocketDeck local HTTPS root CA",
+                "PayloadDisplayName": "PocketDeck Root CA",
+                "PayloadIdentifier": "local.pocketdeck.rootca",
+                "PayloadType": "com.apple.security.root",
+                "PayloadUUID": str(uuid.uuid4()).upper(),
+                "PayloadVersion": 1,
+                "PayloadContent": der,
+            }
+        ],
+        "PayloadDescription": "Install the PocketDeck local HTTPS root CA",
+        "PayloadDisplayName": "PocketDeck Root CA",
+        "PayloadIdentifier": "local.pocketdeck.ca",
+        "PayloadOrganization": "PocketDeck",
+        "PayloadRemovalDisallowed": False,
+        "PayloadType": "Configuration",
+        "PayloadUUID": str(uuid.uuid4()).upper(),
+        "PayloadVersion": 1,
+    }
+    data = plistlib.dumps(profile, fmt=plistlib.FMT_XML)
+    return web.Response(
+        body=data,
+        headers={
+            "Content-Type": "application/x-apple-aspen-config",
+            "Content-Disposition": 'attachment; filename="PocketDeck-CA.mobileconfig"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+async def ca_cert(request: web.Request) -> web.StreamResponse:
+    """Serve the mkcert root CA so an iPhone can install + trust it."""
+    ca_path = _load_ca_path(request)
+    if not ca_path:
         raise web.HTTPNotFound(text="mkcert root CA not configured")
     return web.FileResponse(
-        Path(ca),
+        ca_path,
         headers={
             "Content-Type": "application/x-x509-ca-cert",
             "Content-Disposition": 'attachment; filename="pocketdeck-rootCA.pem"',
@@ -171,10 +230,11 @@ def _print_banner(
         ca = cert_info.get("ca") or "rootCA.pem"
         lines.append(f"  证书: mkcert（根证书在 {ca}）")
         if http_port:
-            ca_url = f"http://{ips[0]}:{http_port}/ca.pem"
+            ca_url = f"http://{ips[0]}:{http_port}/ca.mobileconfig"
             lines.append("")
-            lines.append("  首次使用：用 iPhone 相机扫下面的二维码下载根证书描述文件并安装，")
-            lines.append("  再到 设置→通用→关于本机→证书信任设置 打开 PocketDeck 信任开关（只需一次）：")
+            lines.append("  首次使用：用 iPhone 相机扫下面的二维码 → 允许下载描述文件，")
+            lines.append("  到 设置 → 已下载描述文件（或 通用→VPN与设备管理）安装 PocketDeck Root CA，")
+            lines.append("  再到 设置→通用→关于本机→证书信任设置 打开 PocketDeck Root CA 开关（只需一次）：")
             lines.append("")
             try:
                 from .qrterm import render_terminal_qr
