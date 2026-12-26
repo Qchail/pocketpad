@@ -182,25 +182,21 @@ class _SpaceSwitcher:
         try:
             displays = cls._displays()
             uuid = cls._pointer_display_uuid()
-            target = None
-            for d in displays:
-                if d.get("Display Identifier") != uuid:
-                    continue
-                target = d
-                break
-            if target is None and len(displays) == 1:
-                target = displays[0]
-            if target is None:
-                # fall back to the display whose current space matches the active one
-                for d in displays:
-                    if d.get("Spaces") and len(d["Spaces"]) > 1:
-                        target = d
-                        break
-            if target is None:
+            multi = [
+                d for d in displays
+                if len(d.get("Spaces", [])) > 1
+                and d.get("Display Identifier")
+            ]
+            if not multi:
                 return False
+            # Prefer the display under the pointer if it has multiple spaces;
+            # otherwise use the other multi-space display (e.g. the external
+            # monitor) instead of falling back to a no-op hotkey.
+            target = next(
+                (d for d in multi if d.get("Display Identifier") == uuid),
+                multi[0],
+            )
             did = target.get("Display Identifier")
-            if not did:
-                return False
             spaces = [
                 int(sp["ManagedSpaceID"])
                 for sp in target.get("Spaces", [])
@@ -482,7 +478,8 @@ class InputController:
 
     def gesture(self, name: str, direction: str = "") -> None:
         if name == "swipe":
-            if direction in ("left", "right") and _SpaceSwitcher.switch(direction):
+            if direction in ("left", "right"):
+                _SpaceSwitcher.switch(direction)
                 return
             combo = self._SWIPE_KEYS.get(direction)
             if combo:
