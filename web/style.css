@@ -151,7 +151,7 @@ main { position: fixed; inset: 0; }
 
 .voice-card {
   position: fixed;
-  left: 0; right: 0; bottom: 0;
+  left: 0; right: 0; bottom: var(--kb-offset, 0px);
   z-index: 18;
   display: flex;
   flex-direction: column;
@@ -241,4 +241,12 @@ textarea:focus {
 .row.switch input { width: 22px; height: 22px; accent-color: var(--accent); }
 .small { font-size: 12px; line-height: 1.5; margin: 4px 0 0; }
 
-body.typing textarea { min-height: 26vh; }
+body.typing textarea { min-height: 64px; }
+
+/* Lift the panel above both the keyboard and Safari's floating address bar. */
+html.ios-browser.keyboard-open .voice-card {
+  bottom: calc(var(--kb-offset, 0px) + 64px);
+  padding-bottom: 10px;
+  max-height: calc(var(--vv-height, 100dvh) - 64px);
+  overflow-y: auto;
+}

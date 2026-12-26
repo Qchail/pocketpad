@@ -16,6 +16,32 @@
   }
   const token = localStorage.getItem(TOKEN_KEY) || '';
 
+  // Track the visual viewport so the input panel stays above the iOS keyboard.
+  const vv = window.visualViewport;
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const isStandalone = navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches;
+  document.documentElement.classList.toggle('ios-browser', isIOS && !isStandalone);
+
+  function syncViewport() {
+    const root = document.documentElement;
+    if (!vv) {
+      root.style.setProperty('--kb-offset', '0px');
+      return;
+    }
+    // Distance from the layout viewport bottom to the keyboard's top edge.
+    const kbOffset = Math.max(0, window.innerHeight - (vv.offsetTop + vv.height));
+    root.style.setProperty('--kb-offset', `${Math.round(kbOffset)}px`);
+    root.style.setProperty('--vv-height', `${Math.round(vv.height)}px`);
+    document.body.classList.toggle('keyboard-open', kbOffset > 60);
+  }
+  if (vv) {
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+  }
+  window.addEventListener('resize', syncViewport);
+  syncViewport();
+
   // ---------------------------------------------------------------- settings
   const DEFAULTS = {
     touchSens: 1.7,
