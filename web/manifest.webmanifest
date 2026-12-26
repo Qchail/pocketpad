@@ -1,0 +1,19 @@
+{
+  "name": "PocketDeck",
+  "short_name": "PocketDeck",
+  "description": "Turn your iPhone into a gyro mouse, touchpad and voice keyboard for your Mac.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0f14",
+  "theme_color": "#0b0f14",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+"""PocketDeck local server: HTTPS static app + WebSocket control channel."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import ssl
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+from . import __version__
+from .certs import ensure_cert, local_ipv4_addresses
+from .config import Config
+from .input_control import InputController, accessibility_trusted
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+log = logging.getLogger("pocketdeck")
+
+MAX_TEXT = 20000
+
+
+def make_app(config: Config, controller: InputController) -> web.Application:
+    app = web.Application()
+    app["config"] = config
+    app["controller"] = controller
+    app["input_pool"] = ThreadPoolExecutor(
+        max_workers=1, thread_name_prefix="pocketdeck-input"
+    )
+    app.router.add_get("/", index)
+    app.router.add_get("/healthz", healthz)
+    app.router.add_get("/ws", websocket)
+    app.router.add_static("/static", WEB_DIR, show_index=False)
+    app.on_shutdown.append(_on_shutdown)
+    return app
+
+
+async def _on_shutdown(app: web.Application) -> None:
+    app["input_pool"].shutdown(wait=False, cancel_futures=True)
+
+
+async def index(request: web.Request) -> web.StreamResponse:
+    return web.FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+
+async def healthz(request: web.Request) -> web.StreamResponse:
+    return web.json_response(
+        {
+            "ok": True,
+            "app": "pocketdeck",
+            "version": __version__,
+            "accessibility": accessibility_trusted(),
+        }
+    )
+
+
+async def websocket(request: web.Request) -> web.StreamResponse:
+    config: Config = request.app["config"]
+    if request.query.get("t") != config.token:
+        raise web.HTTPUnauthorized(text="bad token")
+
+    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=64 * 1024)
+    await ws.prepare(request)
+    controller: InputController = request.app["controller"]
+    pool: ThreadPoolExecutor = request.app["input_pool"]
+    loop = asyncio.get_running_loop()
+    log.info("phone connected from %s", request.remote)
+    try:
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            try:
+                data = json.loads(msg.data)
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            kind = data.get("type")
+            if kind == "ping":
+                await ws.send_json({"type": "pong", "t": data.get("t")})
+                continue
+            if kind == "paste":
+                text = data.get("text", "")
+                if not isinstance(text, str) or not text or len(text) > MAX_TEXT:
+                    continue
+            await loop.run_in_executor(pool, controller.handle, data)
+    finally:
+        await loop.run_in_executor(pool, controller.release_all)
+        log.info("phone disconnected")
+    return ws
+
+
+async def _start_site(
+    runner: web.AppRunner,
+    host: str,
+    port: int,
+    ssl_context: ssl.SSLContext | None,
+    tries: int = 20,
+) -> tuple[int, web.TCPSite]:
+    last_err: OSError | None = None
+    for offset in range(tries):
+        candidate = port + offset
+        site = web.TCPSite(runner, host, candidate, ssl_context=ssl_context)
+        try:
+            await site.start()
+            return candidate, site
+        except OSError as err:
+            last_err = err
+            continue
+    raise RuntimeError(f"no free port near {port}: {last_err}")
+
+
+def _print_banner(
+    config: Config,
+    cert_info: dict,
+    https_port: int | None,
+    http_port: int | None,
+) -> None:
+    token = config.token
+    ips = local_ipv4_addresses() or ["<电脑的局域网IP>"]
+    lines: list[str] = [""]
+    lines.append("  PocketDeck 已启动 — 用 iPhone 的 Safari 打开下面的地址：")
+    lines.append("")
+    if https_port:
+        for ip in ips:
+            lines.append(f"    [推荐·体感/语音]  https://{ip}:{https_port}/?t={token}")
+    if http_port:
+        for ip in ips:
+            lines.append(f"    [纯HTTP·仅触控/键盘] http://{ip}:{http_port}/?t={token}")
+    lines.append("")
+    lines.append(f"  配对令牌: {token}")
+    if cert_info.get("mode") == "mkcert":
+        ca = cert_info.get("ca") or "rootCA.pem"
+        lines.append(
+            f"  证书: mkcert（若 iPhone 尚未信任，把 {ca} 隔空投送到 iPhone 安装，"
+            "再到 设置→通用→关于本机→证书信任设置 启用）"
+        )
+    else:
+        lines.append(
+            "  证书: 自签名（首次打开点“显示详细信息→继续访问”；若体感拿不到权限，"
+            "执行 `brew install mkcert` 后重启本服务即可自动切换）"
+        )
+    if accessibility_trusted():
+        lines.append("  辅助功能权限: 已授予 ✓")
+    else:
+        lines.append("  ⚠️ 辅助功能权限未授予：到 系统设置 → 隐私与安全性 → 辅助功能，")
+        lines.append(
+            "     把运行本命令的应用（Terminal / iTerm / Orca / Python）勾选上，否则鼠标键盘不会动。"
+        )
+    lines.append("  按 Ctrl+C 停止。")
+    lines.append("")
+    print("\n".join(lines), flush=True)
+
+
+async def run(config: Config) -> None:
+    cert_info = ensure_cert(config, force=config.regenerate_cert)
+    controller = InputController()
+    app = make_app(config, controller)
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    https_port: int | None = None
+    http_port: int | None = None
+    try:
+        if config.https_enabled:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_cert_chain(str(cert_info["cert"]), str(cert_info["key"]))
+            https_port, _ = await _start_site(
+                runner, config.bind_host, config.https_port, ctx
+            )
+        if config.http_enabled:
+            http_port, _ = await _start_site(
+                runner, config.bind_host, config.http_port, None
+            )
+        _print_banner(config, cert_info, https_port, http_port)
+        await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()

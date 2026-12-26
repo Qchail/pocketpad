@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PocketDeck">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <title>PocketDeck</title>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="brand">
+        <span class="dot" id="status-dot"></span>
+        <span>PocketDeck</span>
+        <span class="conn" id="conn-label">连接中…</span>
+      </div>
+      <button id="btn-settings" class="icon-btn" aria-label="设置">⚙</button>
+    </header>
+
+    <main>
+      <section id="pair-warning" class="card warn hidden">
+        <b>尚未配对</b>
+        <p>请在 Mac 上启动 PocketDeck，然后用终端打印的完整链接（带 <code>?t=…</code>）在 Safari 打开一次。</p>
+      </section>
+
+      <section id="touchpad" class="touchpad" aria-label="触控板">
+        <div class="pad-hint">单指移动 · 轻点左键 · 双击双击 · 长按拖拽 · 双指滑动滚动 · 双指轻点右键</div>
+        <div class="pad-flash" id="pad-flash"></div>
+      </section>
+
+      <section class="card gyro-card">
+        <button id="btn-gyro" class="gyro-btn">🕹 体感空鼠：关</button>
+        <span class="muted" id="gyro-status">未开启</span>
+      </section>
+
+      <section class="card voice-card">
+        <div class="voice-head">
+          <span class="label">语音 / 文字输入</span>
+          <button id="btn-hide-kb" class="link-btn">收起键盘</button>
+        </div>
+        <textarea id="draft" rows="3"
+          placeholder="点这里弹出键盘，再点键盘上的 🎤 听写…"
+          autocapitalize="sentences" autocomplete="off" autocorrect="on"
+          spellcheck="false" enterkeyhint="enter"></textarea>
+        <div class="btn-row">
+          <button id="btn-dictate" class="btn primary">🎤 听写</button>
+          <button id="btn-send" class="btn send">发送 ⏎</button>
+          <button id="btn-paste-only" class="btn">仅粘贴</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-clear" class="btn">清空</button>
+          <button class="btn" data-key="delete">⌫ 删除</button>
+          <button class="btn" data-key="escape">Esc</button>
+          <button class="btn" data-key="enter">⏎</button>
+        </div>
+      </section>
+    </main>
+
+    <div id="settings-sheet" class="sheet hidden">
+      <div class="sheet-inner">
+        <div class="sheet-head">
+          <b>设置</b>
+          <button id="settings-close" class="icon-btn" aria-label="关闭">✕</button>
+        </div>
+        <label class="row">
+          <span>触控板灵敏度</span>
+          <input id="set-touch-sens" type="range" min="0.5" max="4" step="0.1">
+          <output id="out-touch-sens"></output>
+        </label>
+        <label class="row">
+          <span>体感灵敏度</span>
+          <input id="set-gyro-sens" type="range" min="0.3" max="3" step="0.1">
+          <output id="out-gyro-sens"></output>
+        </label>
+        <label class="row switch"><span>体感 X 反向（左右）</span><input id="set-gyro-invert-x" type="checkbox"></label>
+        <label class="row switch"><span>体感 Y 反向（上下）</span><input id="set-gyro-invert-y" type="checkbox"></label>
+        <label class="row switch"><span>反转滚动方向</span><input id="set-scroll-invert" type="checkbox"></label>
+        <label class="row switch"><span>发送时自动按回车</span><input id="set-enter" type="checkbox"></label>
+        <p class="muted small">体感和语音听写需要 HTTPS 打开；辅助功能权限需在 Mac 的系统设置里授予运行服务端的终端/应用。</p>
+      </div>
+    </div>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

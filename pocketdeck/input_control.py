@@ -1,0 +1,270 @@
+"""macOS input control: mouse, scroll, keyboard and paste via Quartz CGEvent."""
+
+from __future__ import annotations
+
+import ctypes
+import subprocess
+import threading
+import time
+
+import Quartz
+
+KEY_CODES = {
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+    "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+    "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26,
+    "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35,
+    "return": 36, "enter": 36, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42,
+    ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "tab": 48, "space": 49, "`": 50,
+    "delete": 51, "backspace": 51, "escape": 53, "esc": 53,
+    "left": 123, "right": 124, "down": 125, "up": 126,
+    "home": 115, "end": 119, "pageup": 116, "pagedown": 121, "forwarddelete": 117,
+    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100,
+    "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+}
+
+MODIFIER_FLAGS = {
+    "cmd": Quartz.kCGEventFlagMaskCommand,
+    "command": Quartz.kCGEventFlagMaskCommand,
+    "shift": Quartz.kCGEventFlagMaskShift,
+    "alt": Quartz.kCGEventFlagMaskAlternate,
+    "option": Quartz.kCGEventFlagMaskAlternate,
+    "ctrl": Quartz.kCGEventFlagMaskControl,
+    "control": Quartz.kCGEventFlagMaskControl,
+}
+
+_CLICK_DOWN = (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventRightMouseDown)
+_CLICK_UP = (Quartz.kCGEventLeftMouseUp, Quartz.kCGEventRightMouseUp)
+
+
+def accessibility_trusted() -> bool:
+    """True if this process may post synthetic input events to the system."""
+    try:
+        lib = ctypes.CDLL(
+            "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+        )
+        lib.AXIsProcessTrusted.restype = ctypes.c_bool
+        return bool(lib.AXIsProcessTrusted())
+    except Exception:
+        return True  # unknown; assume yes so we don't nag incorrectly
+
+
+class InputController:
+    """Translates protocol messages into macOS input events.
+
+    All methods are thread-safe; the server drives them from one worker
+    thread so ordering (move -> click -> key) is preserved.
+    """
+
+    MAX_STEP = 4000
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pending_x = 0.0
+        self._pending_y = 0.0
+        self._left_down = False
+        self._right_down = False
+
+    # ------------------------------------------------------------------ mouse
+    def _position(self) -> tuple[float, float]:
+        p = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+        return float(p.x), float(p.y)
+
+    def _post_mouse(
+        self, etype: int, button: int, x: float, y: float, clicks: int = 1
+    ) -> None:
+        ev = Quartz.CGEventCreateMouseEvent(None, etype, (x, y), button)
+        if etype in _CLICK_DOWN or etype in _CLICK_UP:
+            Quartz.CGEventSetIntegerValueField(
+                ev, Quartz.kCGMouseEventClickState, clicks
+            )
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+
+    def move(self, dx: float, dy: float) -> None:
+        dx = max(-self.MAX_STEP, min(self.MAX_STEP, float(dx)))
+        dy = max(-self.MAX_STEP, min(self.MAX_STEP, float(dy)))
+        with self._lock:
+            self._pending_x += dx
+            self._pending_y += dy
+            ix = int(self._pending_x)
+            iy = int(self._pending_y)
+            if ix == 0 and iy == 0:
+                return
+            self._pending_x -= ix
+            self._pending_y -= iy
+            x, y = self._position()
+            nx, ny = x + ix, y + iy
+            if self._left_down:
+                self._post_mouse(
+                    Quartz.kCGEventLeftMouseDragged, Quartz.kCGMouseButtonLeft, nx, ny
+                )
+            elif self._right_down:
+                self._post_mouse(
+                    Quartz.kCGEventRightMouseDragged, Quartz.kCGMouseButtonRight, nx, ny
+                )
+            else:
+                self._post_mouse(
+                    Quartz.kCGEventMouseMoved, Quartz.kCGMouseButtonLeft, nx, ny
+                )
+
+    def click(self, button: str = "left", count: int = 1) -> None:
+        count = max(1, min(3, int(count)))
+        with self._lock:
+            x, y = self._position()
+            if button == "right":
+                down = Quartz.kCGEventRightMouseDown
+                up = Quartz.kCGEventRightMouseUp
+                mb = Quartz.kCGMouseButtonRight
+            else:
+                down = Quartz.kCGEventLeftMouseDown
+                up = Quartz.kCGEventLeftMouseUp
+                mb = Quartz.kCGMouseButtonLeft
+            for i in range(1, count + 1):
+                self._post_mouse(down, mb, x, y, clicks=i)
+                time.sleep(0.01)
+                self._post_mouse(up, mb, x, y, clicks=i)
+                if i < count:
+                    time.sleep(0.06)
+
+    def mouse_down(self, button: str = "left") -> None:
+        with self._lock:
+            x, y = self._position()
+            if button == "right":
+                self._right_down = True
+                self._post_mouse(
+                    Quartz.kCGEventRightMouseDown, Quartz.kCGMouseButtonRight, x, y
+                )
+            else:
+                self._left_down = True
+                self._post_mouse(
+                    Quartz.kCGEventLeftMouseDown, Quartz.kCGMouseButtonLeft, x, y
+                )
+
+    def mouse_up(self, button: str = "left") -> None:
+        with self._lock:
+            x, y = self._position()
+            if button == "right":
+                self._right_down = False
+                self._post_mouse(
+                    Quartz.kCGEventRightMouseUp, Quartz.kCGMouseButtonRight, x, y
+                )
+            else:
+                self._left_down = False
+                self._post_mouse(
+                    Quartz.kCGEventLeftMouseUp, Quartz.kCGMouseButtonLeft, x, y
+                )
+
+    def release_all(self) -> None:
+        with self._lock:
+            x, y = self._position()
+            if self._left_down:
+                self._left_down = False
+                self._post_mouse(
+                    Quartz.kCGEventLeftMouseUp, Quartz.kCGMouseButtonLeft, x, y
+                )
+            if self._right_down:
+                self._right_down = False
+                self._post_mouse(
+                    Quartz.kCGEventRightMouseUp, Quartz.kCGMouseButtonRight, x, y
+                )
+
+    # ----------------------------------------------------------------- scroll
+    def scroll(self, dy: float, dx: float = 0.0) -> None:
+        # Client convention: dy > 0 means "scroll content down".
+        # Quartz wheel convention: positive = up.
+        v = max(-2000, min(2000, int(round(-float(dy)))))
+        h = max(-2000, min(2000, int(round(-float(dx)))))
+        if v == 0 and h == 0:
+            return
+        with self._lock:
+            if h:
+                ev = Quartz.CGEventCreateScrollWheelEvent(
+                    None, Quartz.kCGScrollEventUnitPixel, 2, v, h
+                )
+            else:
+                ev = Quartz.CGEventCreateScrollWheelEvent(
+                    None, Quartz.kCGScrollEventUnitPixel, 1, v
+                )
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+
+    # --------------------------------------------------------------- keyboard
+    def key(self, combo: str) -> None:
+        parts = [p.strip().lower() for p in str(combo).split("+") if p.strip()]
+        if not parts:
+            return
+        code = KEY_CODES.get(parts[-1])
+        if code is None:
+            return
+        flags = 0
+        for mod in parts[:-1]:
+            flags |= MODIFIER_FLAGS.get(mod, 0)
+        for is_down in (True, False):
+            ev = Quartz.CGEventCreateKeyboardEvent(None, code, is_down)
+            if flags:
+                Quartz.CGEventSetFlags(ev, flags)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+            time.sleep(0.01)
+
+    def paste(self, text: str, enter: bool = False) -> None:
+        """Set clipboard, press Cmd+V, then restore the old clipboard."""
+        text = str(text)
+        old: str | None = None
+        try:
+            r = subprocess.run(["pbpaste"], capture_output=True, timeout=1)
+            old = r.stdout.decode("utf-8", errors="replace")
+        except Exception:
+            old = None
+        try:
+            subprocess.run(
+                ["pbcopy"], input=text.encode("utf-8"), timeout=2, check=True
+            )
+        except Exception:
+            return
+        time.sleep(0.05)
+        self.key("cmd+v")
+        if enter:
+            time.sleep(0.12)
+            self.key("return")
+        if old is not None:
+            def restore() -> None:
+                time.sleep(0.6)
+                try:
+                    subprocess.run(
+                        ["pbcopy"], input=old.encode("utf-8"), timeout=2
+                    )
+                except Exception:
+                    pass
+
+            threading.Thread(target=restore, daemon=True).start()
+
+    # --------------------------------------------------------------- dispatch
+    def handle(self, msg: dict) -> None:
+        kind = msg.get("type")
+        if kind == "move":
+            try:
+                self.move(float(msg.get("dx", 0)), float(msg.get("dy", 0)))
+            except (TypeError, ValueError):
+                pass
+        elif kind == "click":
+            try:
+                count = int(msg.get("count", 1) or 1)
+            except (TypeError, ValueError):
+                count = 1
+            self.click(str(msg.get("button", "left")), count)
+        elif kind == "down":
+            self.mouse_down(str(msg.get("button", "left")))
+        elif kind == "up":
+            self.mouse_up(str(msg.get("button", "left")))
+        elif kind == "scroll":
+            try:
+                self.scroll(float(msg.get("dy", 0)), float(msg.get("dx", 0)))
+            except (TypeError, ValueError):
+                pass
+        elif kind == "key":
+            self.key(str(msg.get("combo", "")))
+        elif kind == "paste":
+            text = msg.get("text", "")
+            if isinstance(text, str) and text:
+                self.paste(text, bool(msg.get("enter", False)))
+        elif kind == "release":
+            self.release_all()
