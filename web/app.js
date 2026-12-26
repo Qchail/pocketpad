@@ -698,6 +698,22 @@
   let recognition = null;
   let dictateBase = '';
   let tipTimer = 0;
+  let dictateTimer = 0;
+
+  function clearDictateTimer() {
+    clearTimeout(dictateTimer);
+    dictateTimer = 0;
+  }
+
+  function armDictateTimer(rec) {
+    clearDictateTimer();
+    // iOS 27 WebKit bug: later recognition sessions start but never receive audio.
+    dictateTimer = setTimeout(() => {
+      if (recognition !== rec) return;
+      stopDictation();
+      showDictateTip('这次没有收到语音（iOS 27 网页听写第二次可能失效）。请点键盘上的 🎤 听写，效果一样', 8000);
+    }, 6000);
+  }
 
   function hideDictateTip() {
     clearTimeout(tipTimer);
@@ -718,6 +734,7 @@
   }
 
   function stopDictation() {
+    clearDictateTimer();
     const rec = recognition;
     recognition = null;
     if (rec) {
@@ -749,9 +766,15 @@
       if (recognition !== rec) return;
       hideDictateTip();
       setDictating(true);
+      armDictateTimer(rec);
+    };
+    rec.onspeechstart = () => {
+      if (recognition !== rec) return;
+      clearDictateTimer();
     };
     rec.onresult = (e) => {
       if (recognition !== rec) return;
+      clearDictateTimer();
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const result = e.results[i];
@@ -777,6 +800,7 @@
     };
     rec.onend = () => {
       if (recognition !== rec) return;
+      clearDictateTimer();
       recognition = null;
       setDictating(false);
     };
@@ -785,6 +809,7 @@
     try {
       rec.start();
       setDictating(true);
+      armDictateTimer(rec);
     } catch (_) {
       recognition = null;
       setDictating(false);
