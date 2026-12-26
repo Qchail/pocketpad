@@ -8,7 +8,9 @@ import json
 import logging
 import plistlib
 import ssl
+import time
 import uuid
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -42,6 +44,8 @@ def make_app(config: Config, controller: InputController) -> web.Application:
     )
     app.router.add_get("/", index)
     app.router.add_get("/healthz", healthz)
+    app.router.add_get("/debug", debug_events)
+    app["debug_events"] = deque(maxlen=200)
     app.router.add_get("/ca.pem", ca_cert)
     app.router.add_get("/ca.mobileconfig", ca_mobileconfig)
     app.router.add_get("/ws", websocket)
@@ -147,6 +151,10 @@ async def healthz(request: web.Request) -> web.StreamResponse:
     )
 
 
+async def debug_events(request: web.Request) -> web.StreamResponse:
+    return web.json_response(list(request.app["debug_events"]))
+
+
 async def websocket(request: web.Request) -> web.StreamResponse:
     config: Config = request.app["config"]
     if request.query.get("t") != config.token:
@@ -172,6 +180,9 @@ async def websocket(request: web.Request) -> web.StreamResponse:
             if kind == "ping":
                 await ws.send_json({"type": "pong", "t": data.get("t")})
                 continue
+            if kind in ("click", "gesture", "zoom", "debug", "key", "paste"):
+                events = request.app["debug_events"]
+                events.append({"t": round(time.time() % 10000, 2), "kind": kind, **{k: v for k, v in data.items() if k != "type"}})
             if kind == "paste":
                 text = data.get("text", "")
                 if not isinstance(text, str) or not text or len(text) > MAX_TEXT:

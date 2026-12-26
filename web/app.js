@@ -151,6 +151,8 @@
   let longPressFired = false;
   let singleStart = null;
   let singleMoved = 0;
+  let tapCount = 1;
+  let pendingDrag = false;
   let twoState = null;
   let multiState = null;
   let lastTap = { time: 0, x: 0, y: 0 };
@@ -200,6 +202,14 @@
     twoState = null;
     multiState = null;
     longPressFired = false;
+    pendingDrag = false;
+  }
+
+  function rightClick(e) {
+    if (dragActive) endDrag();
+    send({ type: 'click', button: 'right' });
+    flashPad('right', e);
+    buzz();
   }
 
   pad.addEventListener('pointerdown', (e) => {
@@ -210,20 +220,31 @@
     keepAwake();
     stopMomentum();
     const now = performance.now();
+    send({ type: 'debug', ev: 'down', n: pointers.size });
 
     if (pointers.size === 1) {
       mode = 'single';
       singleStart = { x: e.clientX, y: e.clientY, time: now };
       singleMoved = 0;
       longPressFired = false;
+      // Second quick tap turns into double-click (if lifted) or tap-drag (if moved).
+      const isSecondTap =
+        now - lastTap.time < 320 &&
+        Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 44;
+      tapCount = isSecondTap ? 2 : 1;
+      pendingDrag = isSecondTap;
       clearTimeout(longPressTimer);
-      longPressTimer = setTimeout(() => {
-        if (mode === 'single' && pointers.size === 1 && !longPressFired && !dragActive && singleMoved < 14) {
-          beginDrag();
-        }
-      }, 360);
+      if (!isSecondTap) {
+        longPressTimer = setTimeout(() => {
+          if (mode === 'single' && pointers.size === 1 && !longPressFired && !dragActive && singleMoved < 14) {
+            longPressFired = true;
+            rightClick(e);
+          }
+        }, 380);
+      }
     } else if (pointers.size === 2) {
       clearTimeout(longPressTimer);
+      pendingDrag = false;
       endDrag();
       mode = 'two';
       const c = centroid();
@@ -236,6 +257,7 @@
       };
     } else {
       clearTimeout(longPressTimer);
+      pendingDrag = false;
       endDrag();
       mode = 'multi';
       const c = centroid();
@@ -254,6 +276,11 @@
 
     if (mode === 'single' && pointers.size === 1) {
       singleMoved += Math.hypot(dx, dy);
+      if (pendingDrag && !dragActive && singleMoved > 5) {
+        // second tap held and moved → drag
+        pendingDrag = false;
+        beginDrag();
+      }
       if (dragActive) {
         queueMove(dx * settings.touchSens * 1.15, dy * settings.touchSens * 1.15);
       } else if (singleMoved > 10) {
@@ -307,7 +334,7 @@
       const c = centroid();
       const mx = c.x - multiState.sx;
       const my = c.y - multiState.sy;
-      if (!multiState.fired && Math.hypot(mx, my) > 55) {
+      if (!multiState.fired && Math.hypot(mx, my) > 40) {
         let dir;
         if (Math.abs(mx) > Math.abs(my)) dir = mx > 0 ? 'right' : 'left';
         else dir = my > 0 ? 'down' : 'up';
@@ -350,17 +377,11 @@
       return;
     }
 
+    send({ type: 'debug', ev: cancelled ? 'cancel' : 'up', n: pointers.size, mode });
+
     if (mode === 'two') {
       if (pointers.size > 0) return; // wait for all fingers to lift
-      if (twoState) {
-        if (!cancelled && now - twoState.startTime < 420 && twoState.moved < 10) {
-          send({ type: 'click', button: 'right' });
-          flashPad('right', e);
-          buzz();
-        } else if (!cancelled) {
-          startMomentum(twoState);
-        }
-      }
+      if (twoState && !cancelled) startMomentum(twoState);
       resetTouch();
       return;
     }
@@ -374,19 +395,20 @@
       }
       if (dragActive) {
         endDrag();
-      } else if (singleStart && singleMoved < 12 && !longPressFired && now - singleStart.time < 320) {
-        const isDouble =
-          now - lastTap.time < 300 &&
-          Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40;
-        if (isDouble) {
+        lastTap = { time: 0, x: 0, y: 0 };
+      } else if (!longPressFired && singleStart && singleMoved < 12) {
+        if (pendingDrag && tapCount === 2) {
+          // second tap lifted without moving → double click
           send({ type: 'click', button: 'left', count: 2 });
           lastTap = { time: 0, x: 0, y: 0 };
-        } else {
+          flashPad('left', e);
+          buzz();
+        } else if (tapCount === 1) {
           send({ type: 'click', button: 'left' });
           lastTap = { time: now, x: e.clientX, y: e.clientY };
+          flashPad('left', e);
+          buzz();
         }
-        flashPad('left', e);
-        buzz();
       }
       resetTouch();
       return;

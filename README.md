@@ -17,8 +17,8 @@ Turn your iPhone into a **full-screen MacBook-style trackpad and voice keyboard*
 | Move cursor | 1-finger drag anywhere on the full-screen pad | `CGEventCreateMouseEvent` MouseMoved |
 | Left click | 1-finger tap | LeftMouseDown + Up |
 | Double click | two quick taps | Left down/up with clickState 1,2 |
-| Drag | 1-finger long-press (360 ms), then move | LeftMouseDown, MouseDragged…, LeftMouseUp on lift |
-| Right click | 2-finger tap | RightMouseDown + Up |
+| Drag | double-tap, then hold and move | LeftMouseDown, MouseDragged…, LeftMouseUp on lift |
+| Right click | 1-finger long press (≥380 ms) | RightMouseDown + Up |
 | Scroll | 2-finger slide (vertical + horizontal, momentum) | pixel ScrollWheel (direction configurable) |
 | Zoom | 2-finger pinch | `⌘` + wheel |
 | Mission Control / Exposé | 3-finger swipe up / down | `Ctrl+Up` / `Ctrl+Down` |
