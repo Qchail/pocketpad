@@ -727,7 +727,16 @@
       openInputPanel();
       // Focus inside the click gesture so iOS raises the keyboard immediately.
       focusDraft();
-    } else closeInputPanel();
+      return;
+    }
+    // Panel auto-opened by Mac focus may not have the keyboard up yet.
+    // This click is a real user gesture, so a blur+focus raises the keyboard.
+    if (!document.body.classList.contains('keyboard-open')) {
+      draft.blur();
+      focusDraft();
+      return;
+    }
+    closeInputPanel();
   });
   $('btn-close-input').addEventListener('click', () => closeInputPanel());
 
