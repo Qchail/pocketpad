@@ -18,6 +18,8 @@
 
   // Track the visual viewport so the input panel stays above the iOS keyboard.
   const vv = window.visualViewport;
+  let kbPeak = 0;
+  let panelHideTimer = 0;
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
   const isStandalone = navigator.standalone === true ||
     window.matchMedia('(display-mode: standalone)').matches;
@@ -31,16 +33,22 @@
     }
     // Distance from the layout viewport bottom to the keyboard's top edge.
     const kbOffset = Math.max(0, window.innerHeight - (vv.offsetTop + vv.height));
-    root.style.setProperty('--kb-offset', `${Math.round(kbOffset)}px`);
-    root.style.setProperty('--vv-height', `${Math.round(vv.height)}px`);
     const kbOpen = kbOffset > 60;
+    if (kbOpen) kbPeak = Math.max(kbPeak, kbOffset);
     const wasOpen = document.body.classList.contains('keyboard-open');
-    document.body.classList.toggle('keyboard-open', kbOpen);
-    // Dismissing the keyboard (keyboard down button / swipe) closes the input panel too.
-    if (wasOpen && !kbOpen) {
+    // Close as soon as the keyboard starts retracting, not after it has fully closed.
+    const kbClosing = wasOpen && (!kbOpen || kbOffset < kbPeak - 24);
+    root.style.setProperty('--kb-offset', `${Math.round(kbClosing ? 0 : kbOffset)}px`);
+    root.style.setProperty('--vv-height', `${Math.round(kbClosing ? window.innerHeight : vv.height)}px`);
+    if (kbClosing) {
+      kbPeak = 0;
+      document.body.classList.remove('keyboard-open');
       const panel = $('input-panel');
-      if (panel && !panel.classList.contains('hidden')) closeInputPanel();
+      if (panel && !panel.classList.contains('hidden')) closeInputPanel(true);
+      return;
     }
+    document.body.classList.toggle('keyboard-open', kbOpen);
+    if (!kbOpen) kbPeak = 0;
   }
   if (vv) {
     vv.addEventListener('resize', syncViewport);
@@ -648,13 +656,25 @@
   const inputPanel = $('input-panel');
 
   function openInputPanel() {
-    inputPanel.classList.remove('hidden');
+    clearTimeout(panelHideTimer);
+    inputPanel.classList.remove('hidden', 'closing');
     keepAwake();
   }
-  function closeInputPanel() {
+  function closeInputPanel(animate = false) {
+    if (inputPanel.classList.contains('hidden') && !animate) return;
     draft.blur();
     document.body.classList.remove('typing');
-    inputPanel.classList.add('hidden');
+    clearTimeout(panelHideTimer);
+    if (animate) {
+      inputPanel.classList.add('closing');
+      panelHideTimer = setTimeout(() => {
+        inputPanel.classList.remove('closing');
+        inputPanel.classList.add('hidden');
+      }, 180);
+    } else {
+      inputPanel.classList.remove('closing');
+      inputPanel.classList.add('hidden');
+    }
   }
   $('btn-input').addEventListener('click', () => {
     if (inputPanel.classList.contains('hidden')) {
