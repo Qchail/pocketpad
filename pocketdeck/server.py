@@ -171,10 +171,21 @@ def _print_banner(
         ca = cert_info.get("ca") or "rootCA.pem"
         lines.append(f"  证书: mkcert（根证书在 {ca}）")
         if http_port:
-            lines.append(
-                f"  首次使用: 在 iPhone Safari 打开 http://{ips[0]}:{http_port}/ca.pem 下载描述文件，"
-                "安装后到 设置→通用→关于本机→证书信任设置 打开 PocketDeck 信任开关"
-            )
+            ca_url = f"http://{ips[0]}:{http_port}/ca.pem"
+            lines.append("")
+            lines.append("  首次使用：用 iPhone 相机扫下面的二维码下载根证书描述文件并安装，")
+            lines.append("  再到 设置→通用→关于本机→证书信任设置 打开 PocketDeck 信任开关（只需一次）：")
+            lines.append("")
+            try:
+                from .qrterm import render_terminal_qr
+
+                lines.extend(
+                    "  " + ln for ln in render_terminal_qr(ca_url).splitlines()
+                )
+            except Exception as err:
+                lines.append(f"  (二维码生成失败: {err})")
+            lines.append("")
+            lines.append(f"  下载地址: {ca_url}")
         else:
             lines.append(
                 "  首次使用: 把上面的根证书隔空投送到 iPhone 安装，"
