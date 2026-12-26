@@ -40,7 +40,7 @@ header {
   z-index: 15;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left));
   background: linear-gradient(180deg, rgba(11, 15, 20, .82), rgba(11, 15, 20, 0));
   pointer-events: none;
