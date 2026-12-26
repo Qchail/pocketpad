@@ -88,7 +88,8 @@ header > * { pointer-events: auto; }
   transform: translateX(-50%);
   z-index: 17;
   height: 46px;
-  padding: 0 22px;
+  min-width: 160px;
+  padding: 0 28px;
   border-radius: 23px;
   font-size: 15px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, .4);
