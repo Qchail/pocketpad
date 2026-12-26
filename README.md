@@ -54,7 +54,7 @@ Useful flags: `--check` (print IPs, cert mode, AX permission, token), `--regener
    *System Settings → Privacy & Security → Accessibility →* enable Terminal / iTerm / Orca. Then restart `run.sh`. Verify with `./run.sh --check` (`accessibility: granted`).
    *(Synthetic events are also dropped while a Secure Input password field is focused.)*
 2. **HTTPS trust on the phone** — gyroscope (`DeviceMotionEvent`) and any microphone APIs only work in a secure context. 
-   - **Best:** install [mkcert](https://github.com/FiloSottile/mkcert) (`brew install mkcert`), run `./run.sh` once — the banner shows the `rootCA.pem` path. AirDrop/serve that CA to the iPhone, install the profile (*Settings → General → VPN & Device Management*), then enable it in *Settings → General → About → Certificate Trust Settings*. Fully trusted, no warnings.
+   - **Best:** install [mkcert](https://github.com/FiloSottile/mkcert) (`brew install mkcert`), then restart `./run.sh` (it auto-switches to mkcert and prints the CA path). On the iPhone Safari open `http://<mac-ip>:47801/ca.pem` (also printed in the banner) to download the CA profile, install it (*Settings → General → VPN & Device Management*), then enable full trust in *Settings → General → About → Certificate Trust Settings*. Fully trusted, no warnings. On the Mac itself, `mkcert -install` trusts the CA for desktop browsers.
    - **Without mkcert:** a self-signed cert is generated. On iPhone Safari tap *Show Details → Visit this website*, which allows motion sensors in iOS 13+ after a tap. If gyro still reports "授权失败/不支持", tap the address bar "aA" → Website Settings and check Motion & Orientation Access, or trust the CA as above.
 3. **Local Network** (iOS 14+) — allow when Safari asks.
 

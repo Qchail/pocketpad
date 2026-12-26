@@ -31,6 +31,7 @@ def make_app(config: Config, controller: InputController) -> web.Application:
     )
     app.router.add_get("/", index)
     app.router.add_get("/healthz", healthz)
+    app.router.add_get("/ca.pem", ca_cert)
     app.router.add_get("/ws", websocket)
     app.router.add_static("/static", WEB_DIR, show_index=False)
     app.on_shutdown.append(_on_shutdown)
@@ -43,6 +44,27 @@ async def _on_shutdown(app: web.Application) -> None:
 
 async def index(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+
+async def ca_cert(request: web.Request) -> web.StreamResponse:
+    """Serve the mkcert root CA so an iPhone can install + trust it."""
+    config: Config = request.app["config"]
+    ca: str | None = None
+    meta_file = config.state_dir / "cert-meta.json"
+    try:
+        ca = json.loads(meta_file.read_text()).get("ca")
+    except Exception:
+        ca = None
+    if not ca or not Path(ca).exists():
+        raise web.HTTPNotFound(text="mkcert root CA not configured")
+    return web.FileResponse(
+        Path(ca),
+        headers={
+            "Content-Type": "application/x-x509-ca-cert",
+            "Content-Disposition": 'attachment; filename="pocketdeck-rootCA.pem"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 async def healthz(request: web.Request) -> web.StreamResponse:
@@ -147,10 +169,17 @@ def _print_banner(
     lines.append(f"  配对令牌: {token}")
     if cert_info.get("mode") == "mkcert":
         ca = cert_info.get("ca") or "rootCA.pem"
-        lines.append(
-            f"  证书: mkcert（若 iPhone 尚未信任，把 {ca} 隔空投送到 iPhone 安装，"
-            "再到 设置→通用→关于本机→证书信任设置 启用）"
-        )
+        lines.append(f"  证书: mkcert（根证书在 {ca}）")
+        if http_port:
+            lines.append(
+                f"  首次使用: 在 iPhone Safari 打开 http://{ips[0]}:{http_port}/ca.pem 下载描述文件，"
+                "安装后到 设置→通用→关于本机→证书信任设置 打开 PocketDeck 信任开关"
+            )
+        else:
+            lines.append(
+                "  首次使用: 把上面的根证书隔空投送到 iPhone 安装，"
+                "再到 设置→通用→关于本机→证书信任设置 启用"
+            )
     else:
         lines.append(
             "  证书: 自签名（首次打开点“显示详细信息→继续访问”；若体感拿不到权限，"
