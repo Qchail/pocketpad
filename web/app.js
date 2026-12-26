@@ -707,8 +707,6 @@
     focusDraft();
   });
 
-  $('btn-hide-kb').addEventListener('click', () => draft.blur());
-
   // ----------------------------------------------------------------- settings
   const sheet = $('settings-sheet');
 
