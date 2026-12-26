@@ -431,6 +431,29 @@
     scheduleTrail();
   }
 
+  function smoothTrailPoints(input, radius = 4) {
+    const n = input.length;
+    if (n < radius * 2 + 1) return input;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const r = Math.min(radius, i, n - 1 - i);
+      if (r <= 0) {
+        out[i] = input[i];
+        continue;
+      }
+      let sx = 0, sy = 0, sw = 0;
+      for (let j = -r; j <= r; j++) {
+        const w = r + 1 - Math.abs(j);
+        const pt = input[i + j];
+        sx += pt.x * w;
+        sy += pt.y * w;
+        sw += w;
+      }
+      out[i] = { x: sx / sw, y: sy / sw, t: input[i].t };
+    }
+    return out;
+  }
+
   function traceSmoothPath(pts) {
     trailCtx.beginPath();
     trailCtx.moveTo(pts[0].x, pts[0].y);
@@ -438,29 +461,39 @@
       trailCtx.lineTo(pts[1].x, pts[1].y);
       return;
     }
-    for (let i = 1; i < pts.length - 1; i++) {
-      const p = pts[i];
-      const n = pts[i + 1];
-      trailCtx.quadraticCurveTo(p.x, p.y, (p.x + n.x) / 2, (p.y + n.y) / 2);
+    // Catmull-Rom spline (converted to cubic Beziers), smooth through every point.
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[i + 2] || p2;
+      trailCtx.bezierCurveTo(
+        p1.x + (p2.x - p0.x) / 6,
+        p1.y + (p2.y - p0.y) / 6,
+        p2.x - (p3.x - p1.x) / 6,
+        p2.y - (p3.y - p1.y) / 6,
+        p2.x,
+        p2.y,
+      );
     }
-    const last = pts[pts.length - 1];
-    trailCtx.lineTo(last.x, last.y);
   }
 
   function drawTrailLine(pts, palette, overall) {
     if (pts.length < 2 || overall <= 0) return;
-    const a = pts[0];
-    const b = pts[pts.length - 1];
+    const smoothed = smoothTrailPoints(pts, 4);
+    const a = smoothed[0];
+    const b = smoothed[smoothed.length - 1];
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
-    traceSmoothPath(pts);
+    traceSmoothPath(smoothed);
     trailCtx.lineCap = 'round';
     trailCtx.lineJoin = 'round';
 
-    // A wide airy halo, a soft colored ribbon, and a near-white silky core.
+    // Layered soft glow: wide aura, colored ribbon, bright inner ribbon, white core.
     const layers = [
-      { width: 14, sat: palette.sat * 0.85, light: palette.light - 4, alpha: 0.18 },
-      { width: 5.4, sat: palette.sat, light: palette.light, alpha: 0.38 },
-      { width: 1.9, sat: palette.sat * 0.35, light: 94, alpha: 0.9 },
+      { width: 22, sat: palette.sat * 0.8, light: palette.light - 4, alpha: 0.14 },
+      { width: 11, sat: palette.sat, light: palette.light, alpha: 0.34 },
+      { width: 5.2, sat: palette.sat * 0.65, light: palette.light + 8, alpha: 0.42 },
+      { width: 2.0, sat: palette.sat * 0.25, light: 95, alpha: 0.88 },
     ];
     const stops = [[0, 0], [0.28, 0.1], [0.58, 0.32], [0.82, 0.66], [1, 1]];
     for (const layer of layers) {
