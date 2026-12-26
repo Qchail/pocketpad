@@ -65,6 +65,7 @@ def _load_ca_path(request: web.Request) -> Path | None:
 
 async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
     """Serve the mkcert root CA wrapped as an iOS configuration profile."""
+    log.info("serving CA profile to %s", request.remote)
     ca_path = _load_ca_path(request)
     if not ca_path:
         raise web.HTTPNotFound(text="mkcert root CA not configured")
@@ -113,6 +114,7 @@ async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
 
 async def ca_cert(request: web.Request) -> web.StreamResponse:
     """Serve the mkcert root CA so an iPhone can install + trust it."""
+    log.info("serving CA pem to %s", request.remote)
     ca_path = _load_ca_path(request)
     if not ca_path:
         raise web.HTTPNotFound(text="mkcert root CA not configured")
