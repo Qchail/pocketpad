@@ -705,14 +705,14 @@
     dictateTimer = 0;
   }
 
-  function armDictateTimer(rec) {
+  function armDictateTimer(rec, ms = 12000) {
     clearDictateTimer();
     // iOS 27 WebKit bug: later recognition sessions start but never receive audio.
     dictateTimer = setTimeout(() => {
       if (recognition !== rec) return;
       stopDictation();
       showDictateTip('这次没有收到语音（iOS 27 网页听写第二次可能失效）。请点键盘上的 🎤 听写，效果一样', 8000);
-    }, 6000);
+    }, ms);
   }
 
   function hideDictateTip() {
@@ -766,6 +766,12 @@
       if (recognition !== rec) return;
       hideDictateTip();
       setDictating(true);
+      // Allow time for the iOS microphone permission prompt to be answered.
+      armDictateTimer(rec, 30000);
+    };
+    rec.onaudiostart = () => {
+      if (recognition !== rec) return;
+      // Now the mic is actually open; wait up to 12s for the user to speak.
       armDictateTimer(rec);
     };
     rec.onspeechstart = () => {
@@ -809,7 +815,6 @@
     try {
       rec.start();
       setDictating(true);
-      armDictateTimer(rec);
     } catch (_) {
       recognition = null;
       setDictating(false);
