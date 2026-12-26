@@ -69,7 +69,7 @@
 
   // ---------------------------------------------------------------- settings
   const DEFAULTS = {
-    touchSens: 1.7,
+    touchSens: 4.0,
     scrollSens: 1.0,
     scrollInvert: false,
     enterAfterSend: true,
