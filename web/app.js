@@ -382,7 +382,11 @@
       return;
     }
 
-    send({ type: 'debug', ev: cancelled ? 'cancel' : 'up', n: pointers.size, mode });
+    send({
+      type: 'debug', ev: cancelled ? 'cancel' : 'up', n: pointers.size, mode,
+      moved: Math.round(singleMoved), held: singleStart ? Math.round(now - singleStart.time) : 0,
+      lp: longPressFired, tap: tapCount,
+    });
 
     if (mode === 'two') {
       if (pointers.size > 0) return; // wait for all fingers to lift

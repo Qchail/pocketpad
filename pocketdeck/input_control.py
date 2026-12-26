@@ -33,6 +33,18 @@ MODIFIER_FLAGS = {
     "control": Quartz.kCGEventFlagMaskControl,
 }
 
+# Virtual keycodes for the modifier keys themselves.
+MODIFIER_KEYCODES = {
+    "cmd": 55,
+    "command": 55,
+    "shift": 56,
+    "alt": 58,
+    "option": 58,
+    "ctrl": 59,
+    "control": 59,
+}
+_MODIFIER_UP_CODES = (55, 56, 58, 59, 63)
+
 _CLICK_DOWN = (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventRightMouseDown)
 _CLICK_UP = (Quartz.kCGEventLeftMouseUp, Quartz.kCGEventRightMouseUp)
 
@@ -64,6 +76,18 @@ class InputController:
         self._pending_y = 0.0
         self._left_down = False
         self._right_down = False
+        # Clear any modifier state left behind by a previous process/gesture.
+        self._clear_modifiers()
+
+    def _clear_modifiers(self) -> None:
+        """Post key-up for modifier keys so Ctrl/Shift/Alt/Cmd cannot stay latched."""
+        for code in _MODIFIER_UP_CODES:
+            try:
+                ev = Quartz.CGEventCreateKeyboardEvent(None, code, False)
+                Quartz.CGEventSetFlags(ev, 0)
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------ mouse
     def _position(self) -> tuple[float, float]:
@@ -208,14 +232,34 @@ class InputController:
         if code is None:
             return
         flags = 0
+        mod_codes: list[int] = []
         for mod in parts[:-1]:
             flags |= MODIFIER_FLAGS.get(mod, 0)
-        for is_down in (True, False):
-            ev = Quartz.CGEventCreateKeyboardEvent(None, code, is_down)
-            if flags:
-                Quartz.CGEventSetFlags(ev, flags)
-            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-            time.sleep(0.01)
+            mc = MODIFIER_KEYCODES.get(mod)
+            if mc is not None and mc not in mod_codes:
+                mod_codes.append(mc)
+        with self._lock:
+            # Press real modifier keys so the system tracks their state, then
+            # release them explicitly afterwards (setting only event flags can
+            # leave e.g. Control visually stuck, turning later clicks into
+            # Control-click = right click).
+            for mc in mod_codes:
+                ev = Quartz.CGEventCreateKeyboardEvent(None, mc, True)
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+                time.sleep(0.01)
+            try:
+                for is_down in (True, False):
+                    ev = Quartz.CGEventCreateKeyboardEvent(None, code, is_down)
+                    if flags:
+                        Quartz.CGEventSetFlags(ev, flags)
+                    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+                    time.sleep(0.01)
+            finally:
+                for mc in reversed(mod_codes):
+                    ev = Quartz.CGEventCreateKeyboardEvent(None, mc, False)
+                    Quartz.CGEventSetFlags(ev, 0)
+                    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+                    time.sleep(0.01)
 
     def paste(self, text: str, enter: bool = False) -> None:
         """Set clipboard, press Cmd+V, then restore the old clipboard."""
