@@ -1,4 +1,4 @@
-"""PocketDeck local server: HTTPS static app + WebSocket control channel."""
+"""PocketPad local server: HTTPS static app + WebSocket control channel."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from .focus_watch import (
 from .input_control import InputController, accessibility_trusted
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-log = logging.getLogger("pocketdeck")
+log = logging.getLogger("pocketpad")
 
 MAX_TEXT = 20000
 
@@ -48,7 +48,7 @@ def make_app(config: Config, controller: InputController) -> web.Application:
     app["config"] = config
     app["controller"] = controller
     app["input_pool"] = ThreadPoolExecutor(
-        max_workers=1, thread_name_prefix="pocketdeck-input"
+        max_workers=1, thread_name_prefix="pocketpad-input"
     )
     app.router.add_get("/", index)
     app.router.add_get("/healthz", healthz)
@@ -159,20 +159,20 @@ async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
     profile = {
         "PayloadContent": [
             {
-                "PayloadCertificateFileName": "PocketDeck-RootCA.cer",
-                "PayloadDescription": "PocketDeck local HTTPS root CA",
-                "PayloadDisplayName": "PocketDeck Root CA",
-                "PayloadIdentifier": "local.pocketdeck.rootca",
+                "PayloadCertificateFileName": "PocketPad-RootCA.cer",
+                "PayloadDescription": "PocketPad local HTTPS root CA",
+                "PayloadDisplayName": "PocketPad Root CA",
+                "PayloadIdentifier": "local.pocketpad.rootca",
                 "PayloadType": "com.apple.security.root",
                 "PayloadUUID": str(uuid.uuid4()).upper(),
                 "PayloadVersion": 1,
                 "PayloadContent": der,
             }
         ],
-        "PayloadDescription": "Install the PocketDeck local HTTPS root CA",
-        "PayloadDisplayName": "PocketDeck Root CA",
-        "PayloadIdentifier": "local.pocketdeck.ca",
-        "PayloadOrganization": "PocketDeck",
+        "PayloadDescription": "Install the PocketPad local HTTPS root CA",
+        "PayloadDisplayName": "PocketPad Root CA",
+        "PayloadIdentifier": "local.pocketpad.ca",
+        "PayloadOrganization": "PocketPad",
         "PayloadRemovalDisallowed": False,
         "PayloadType": "Configuration",
         "PayloadUUID": str(uuid.uuid4()).upper(),
@@ -183,7 +183,7 @@ async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
         body=data,
         headers={
             "Content-Type": "application/x-apple-aspen-config",
-            "Content-Disposition": 'attachment; filename="PocketDeck-CA.mobileconfig"',
+            "Content-Disposition": 'attachment; filename="PocketPad-CA.mobileconfig"',
             "Cache-Control": "no-store",
         },
     )
@@ -199,7 +199,7 @@ async def ca_cert(request: web.Request) -> web.StreamResponse:
         ca_path,
         headers={
             "Content-Type": "application/x-x509-ca-cert",
-            "Content-Disposition": 'attachment; filename="pocketdeck-rootCA.pem"',
+            "Content-Disposition": 'attachment; filename="pocketpad-rootCA.pem"',
             "Cache-Control": "no-store",
         },
     )
@@ -209,7 +209,7 @@ async def healthz(request: web.Request) -> web.StreamResponse:
     return web.json_response(
         {
             "ok": True,
-            "app": "pocketdeck",
+            "app": "pocketpad",
             "version": __version__,
             "accessibility": accessibility_trusted(),
         }
@@ -374,7 +374,7 @@ def _print_banner(
     elif http_port:
         primary_url = f"http://{ips[0]}:{http_port}/?t={token}"
 
-    lines.append("  PocketDeck 已启动 — 用 iPhone 相机扫下面的二维码，或用 Safari 打开地址：")
+    lines.append("  PocketPad 已启动 — 用 iPhone 相机扫下面的二维码，或用 Safari 打开地址：")
     lines.append("")
     if primary_url:
         try:
@@ -399,8 +399,8 @@ def _print_banner(
             ca_url = f"http://{ips[0]}:{http_port}/ca.mobileconfig"
             lines.append("")
             lines.append("  首次使用：用 iPhone 相机扫下面的二维码 → 允许下载描述文件，")
-            lines.append("  到 设置 → 已下载描述文件（或 通用→VPN与设备管理）安装 PocketDeck Root CA，")
-            lines.append("  再到 设置→通用→关于本机→证书信任设置 打开 PocketDeck Root CA 开关（只需一次）：")
+            lines.append("  到 设置 → 已下载描述文件（或 通用→VPN与设备管理）安装 PocketPad Root CA，")
+            lines.append("  再到 设置→通用→关于本机→证书信任设置 打开 PocketPad Root CA 开关（只需一次）：")
             lines.append("")
             try:
                 from .qrterm import render_terminal_qr

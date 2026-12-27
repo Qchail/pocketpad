@@ -1,14 +1,17 @@
-"""Configuration + persisted state for PocketDeck."""
+"""Configuration + persisted state for PocketPad."""
 
 from __future__ import annotations
 
 import json
+import os
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
-APP_NAME = "pocketdeck"
-STATE_DIR = Path.home() / ".config" / APP_NAME
+APP_NAME = "pocketpad"
+STATE_DIR = Path(
+    os.environ.get("POCKETPAD_STATE_DIR") or (Path.home() / ".config" / APP_NAME)
+).expanduser()
 
 
 @dataclass

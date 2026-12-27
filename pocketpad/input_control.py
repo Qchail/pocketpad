@@ -13,7 +13,7 @@ from pathlib import Path
 
 import Quartz
 
-log = logging.getLogger("pocketdeck")
+log = logging.getLogger("pocketpad")
 
 _HELPER_SRC = Path(__file__).with_name("dockswipe_helper.m")
 _HELPER_BIN = Path(__file__).with_name(".dockswipe_helper")

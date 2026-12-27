@@ -1,4 +1,4 @@
-# PocketDeck
+# PocketPad
 
 Turn your iPhone into a **full-screen MacBook-style trackpad and voice keyboard** for your Mac — so you can lean back in your chair and web-code from your phone.
 
@@ -33,7 +33,7 @@ Phone UI: full-screen touchpad, floating top bar for status + 「⌨ 输入」pa
 Requirements: macOS, Python 3.10+ (tested on 3.15), `openssl` (or `mkcert`), and **Accessibility permission** for the terminal app you launch from. Pinch-to-zoom uses macOS system screen zoom: enable **系统设置 → 辅助功能 → 缩放 → 配合修饰键使用滚动手势缩放** (System Settings → Accessibility → Zoom → Use scroll gesture with modifier keys to zoom).
 
 ```bash
-cd /Users/qchailqin/orca/projects/PocketDeck
+cd /Users/qchailqin/orca/projects/PocketPad
 ./run.sh
 ```
 
@@ -56,7 +56,7 @@ Useful flags: `--check` (print IPs, cert mode, AX permission, token), `--regener
    *System Settings → Privacy & Security → Accessibility →* enable Terminal / iTerm / Orca. Then restart `run.sh`. Verify with `./run.sh --check` (`accessibility: granted`).
    *(Synthetic events are also dropped while a Secure Input password field is focused.)*
 2. **HTTPS trust on the phone** — recommended for the PWA and secure-only APIs. 
-   - **Best:** install [mkcert](https://github.com/FiloSottile/mkcert) (`brew install mkcert`), then restart `./run.sh` (it auto-switches to mkcert and prints the CA path). On the iPhone scan the second QR in the banner (or open `http://<mac-ip>:47801/ca.mobileconfig`), allow the profile download, install it via *Settings → Downloaded Profile* (or *General → VPN & Device Management*) — it is named **PocketDeck Root CA**, signed by `mkcert …` — then enable full trust in *Settings → General → About → Certificate Trust Settings* (the entry is the mkcert certificate). Fully trusted, no warnings. (`/ca.pem` is also available as a plain certificate download.) On the Mac itself, `mkcert -install` trusts the CA for desktop browsers.
+   - **Best:** install [mkcert](https://github.com/FiloSottile/mkcert) (`brew install mkcert`), then restart `./run.sh` (it auto-switches to mkcert and prints the CA path). On the iPhone scan the second QR in the banner (or open `http://<mac-ip>:47801/ca.mobileconfig`), allow the profile download, install it via *Settings → Downloaded Profile* (or *General → VPN & Device Management*) — it is named **PocketPad Root CA**, signed by `mkcert …` — then enable full trust in *Settings → General → About → Certificate Trust Settings* (the entry is the mkcert certificate). Fully trusted, no warnings. (`/ca.pem` is also available as a plain certificate download.) On the Mac itself, `mkcert -install` trusts the CA for desktop browsers.
    - **Without mkcert:** a self-signed cert is generated. On iPhone Safari tap *Show Details → Visit this website* once.
 3. **Local Network** (iOS 14+) — allow when Safari asks.
 
@@ -69,7 +69,7 @@ Useful flags: `--check` (print IPs, cert mode, AX permission, token), `--regener
 
 ## Configuration
 
-Server state lives in `~/.config/pocketdeck/`: `state.json` (token), `cert.pem` / `key.pem`, `cert-meta.json`. Override the directory with `POCKETDECK_STATE_DIR` env var. Phone-side settings are per-device in `localStorage`.
+Server state lives in `~/.config/pocketpad/`: `state.json` (token), `cert.pem` / `key.pem`, `cert-meta.json`. Override the directory with `POCKETPAD_STATE_DIR` env var. Phone-side settings are per-device in `localStorage`.
 
 ## Troubleshooting
 
@@ -85,19 +85,19 @@ Server state lives in `~/.config/pocketdeck/`: `state.json` (token), `cert.pem` 
 
 - Native Swift menu-bar app + `.app` bundle (no terminal needed), auto-start.
 - Configurable modifier/combo key buttons and on-site keyboard (not just phone IME dictation).
-- mDNS discovery (`pocketdeck.local`) and QR code in the banner for instant pairing.
+- mDNS discovery (`pocketpad.local`) and QR code in the banner for instant pairing.
 - Wake the Mac / prevent sleep; multiple phones; app-specific profiles; scroll acceleration; cursor speed curve.
 - Optional on-device Speech framework streaming for languages without iOS dictation.
 
 ## Research notes (why not off-the-shelf?)
 
-Existing open-source options were surveyed (GitHub API, Nov 2026): no project combines a full-screen iPhone trackpad with MacBook-style gestures + phone-dictation-to-Mac paste. Closest: `rahatsagor/CmdPalm` (macOS 15+ Apple Silicon, browser touchpad + voice typing, AGPL-3.0, license too restrictive to copy), `diegoyleowu/VoiceBridge` (macOS voice paste+Cmd+V+Enter, MIT — needs separate voice input), `yaozixi79-netizen/air-remote` (Android/Windows). PocketDeck implements the missing Mac/iPhone path.
+Existing open-source options were surveyed (GitHub API, Nov 2026): no project combines a full-screen iPhone trackpad with MacBook-style gestures + phone-dictation-to-Mac paste. Closest: `rahatsagor/CmdPalm` (macOS 15+ Apple Silicon, browser touchpad + voice typing, AGPL-3.0, license too restrictive to copy), `diegoyleowu/VoiceBridge` (macOS voice paste+Cmd+V+Enter, MIT — needs separate voice input), `yaozixi79-netizen/air-remote` (Android/Windows). PocketPad implements the missing Mac/iPhone path.
 
 ## Project layout
 
 ```
-PocketDeck/
-├─ pocketdeck/
+PocketPad/
+├─ pocketpad/
 │  ├─ __main__.py       # CLI flags, --check
 │  ├─ config.py         # ports, token, state dir
 │  ├─ certs.py          # mkcert or openssl self-signed cert with LAN SANs

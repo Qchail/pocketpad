@@ -10,7 +10,7 @@ from typing import Any
 import ApplicationServices as AX
 import Quartz
 
-log = logging.getLogger("pocketdeck.focus")
+log = logging.getLogger("pocketpad.focus")
 
 _TEXT_ROLES = {
     AX.kAXTextFieldRole if hasattr(AX, "kAXTextFieldRole") else "AXTextField",

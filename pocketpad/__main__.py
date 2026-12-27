@@ -1,4 +1,4 @@
-"""CLI entry: python -m pocketdeck"""
+"""CLI entry: python -m pocketpad"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from .config import Config
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        prog="pocketdeck",
+        prog="pocketpad",
         description="iPhone → Mac 遥控器：全屏触控板 + 语音听写",
     )
     p.add_argument("--https-port", type=int, default=47800, help="HTTPS 端口（默认 47800）")
@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         from .input_control import accessibility_trusted
 
         info = ensure_cert(config, force=args.regenerate_cert)
-        print(f"PocketDeck {__version__}")
+        print(f"PocketPad {__version__}")
         print("辅助功能权限:", "已授予 ✓" if accessibility_trusted() else "未授予（需要在系统设置里手动勾选）")
         print("局域网 IP:", ", ".join(local_ipv4_addresses()) or "(未发现)")
         print("证书模式:", info["mode"], "→", info["cert"])

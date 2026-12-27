@@ -1,6 +1,6 @@
 {
-  "name": "PocketDeck",
-  "short_name": "PocketDeck",
+  "name": "PocketPad",
+  "short_name": "PocketPad",
   "description": "Turn your iPhone into a full-screen MacBook-style trackpad and voice keyboard for your Mac.",
   "start_url": "/",
   "scope": "/",

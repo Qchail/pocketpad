@@ -1,10 +1,10 @@
-/* PocketDeck phone client — full-screen trackpad, dictation bridge. */
+/* PocketPad phone client — full-screen trackpad, dictation bridge. */
 (() => {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const TOKEN_KEY = 'pocketdeck.token';
-  const SETTINGS_KEY = 'pocketdeck.settings';
+  const TOKEN_KEY = 'pocketpad.token';
+  const SETTINGS_KEY = 'pocketpad.settings';
 
   // ------------------------------------------------------------ pairing token
   const url = new URL(location.href);

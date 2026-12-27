@@ -139,7 +139,7 @@ def ensure_cert(config: Config, force: bool = False) -> dict:
                 "-out",
                 str(config.cert_file),
                 "-subj",
-                "/CN=PocketDeck Local",
+                "/CN=PocketPad Local",
                 "-addext",
                 f"subjectAltName={san}",
             ],

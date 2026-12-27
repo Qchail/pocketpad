@@ -1,4 +1,4 @@
-# PocketDeck — Design
+# PocketPad — Design
 
 ## Architecture
 
@@ -12,7 +12,7 @@
                                 │ wss://<mac-ip>:47800/ws?t=<token>
                                 │ (http://<mac-ip>:47801 fallback, tcp only)
 ┌───────────────────────────────▼────────────────────────────────────────┐
-│  Mac: python -m pocketdeck (aiohttp, asyncio loop)                     │
+│  Mac: python -m pocketpad (aiohttp, asyncio loop)                     │
 │  ├─ TLS: mkcert CA cert, else openssl self-signed with LAN SANs        │
 │  ├─ static: web/ (index.html, app.js, style.css, manifest, icon)       │
 │  └─ single-thread ThreadPoolExecutor → InputController.handle(msg)     │
@@ -29,7 +29,7 @@ Why this shape:
 
 ## Wire protocol (JSON over WebSocket)
 
-All messages are JSON objects with a `type`. Invalid JSON, oversized text (>20 000 chars) and unknown types are ignored; the connection is authenticated once via `?t=<token>` (random URL-safe 24 bytes, persisted in `~/.config/pocketdeck/state.json`). Unauthorised upgrades get 401.
+All messages are JSON objects with a `type`. Invalid JSON, oversized text (>20 000 chars) and unknown types are ignored; the connection is authenticated once via `?t=<token>` (random URL-safe 24 bytes, persisted in `~/.config/pocketpad/state.json`). Unauthorised upgrades get 401.
 
 | type | fields | effect |
 | --- | --- | --- |

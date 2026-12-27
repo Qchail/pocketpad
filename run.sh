@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PocketDeck launcher: starts the local HTTPS + WebSocket server.
+# PocketPad launcher: starts the local HTTPS + WebSocket server.
 # Python source changes auto-restart the server (token stays the same, phone reconnects).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -15,13 +15,13 @@ fi
 
 for arg in "$@"; do
   case "$arg" in
-    --check|-h|--help) exec "$PY" -m pocketdeck "$@" ;;
+    --check|-h|--help) exec "$PY" -m pocketpad "$@" ;;
   esac
 done
 
 build_dock_swipe_helper() {
-  local src="$ROOT/pocketdeck/dockswipe_helper.m"
-  local bin="$ROOT/pocketdeck/.dockswipe_helper"
+  local src="$ROOT/pocketpad/dockswipe_helper.m"
+  local bin="$ROOT/pocketpad/.dockswipe_helper"
   [ -f "$src" ] || return 0
   if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
     local tmp="${bin}.tmp.$$"
@@ -31,13 +31,13 @@ build_dock_swipe_helper() {
       mv -f "$tmp" "$bin"
     else
       rm -f "$tmp"
-      echo "[pocketdeck] 警告：原生滑动手势辅助程序编译失败，将退回普通切换"
+      echo "[pocketpad] 警告：原生滑动手势辅助程序编译失败，将退回普通切换"
     fi
   fi
 }
 build_dock_swipe_helper
 
-STAMP="$(mktemp "${TMPDIR:-/tmp}/pocketdeck-stamp.XXXXXX")"
+STAMP="$(mktemp "${TMPDIR:-/tmp}/pocketpad-stamp.XXXXXX")"
 CHILD=""
 cleanup() {
   trap - INT TERM EXIT
@@ -51,12 +51,12 @@ trap cleanup INT TERM EXIT
 
 while true; do
   touch "$STAMP"
-  "$PY" -m pocketdeck "$@" &
+  "$PY" -m pocketpad "$@" &
   CHILD=$!
   while kill -0 "$CHILD" 2>/dev/null; do
     sleep 0.4
-    if [ "$ROOT/pocketdeck/dockswipe_helper.m" -nt "$STAMP" ] || \
-       find "$ROOT/pocketdeck" -type f -name '*.py' -newer "$STAMP" | grep -q .; then
+    if [ "$ROOT/pocketpad/dockswipe_helper.m" -nt "$STAMP" ] || \
+       find "$ROOT/pocketpad" -type f -name '*.py' -newer "$STAMP" | grep -q .; then
       echo ""
       echo "🔄 检测到后端代码更新，自动重启（令牌不变，手机无需重新扫码）"
       build_dock_swipe_helper
@@ -72,6 +72,6 @@ while true; do
   wait "$CHILD"; code=$?
   set -e
   CHILD=""
-  echo "[pocketdeck] 服务已退出（$code），2 秒后自动重启…"
+  echo "[pocketpad] 服务已退出（$code），2 秒后自动重启…"
   sleep 2
 done
