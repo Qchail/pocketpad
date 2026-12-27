@@ -78,6 +78,10 @@ async def _on_shutdown(app: web.Application) -> None:
             await task
         except (asyncio.CancelledError, Exception):
             pass
+    try:
+        app["controller"].release_all()
+    except Exception:
+        pass
     app["input_pool"].shutdown(wait=False, cancel_futures=True)
 
 

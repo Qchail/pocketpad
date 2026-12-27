@@ -1233,7 +1233,8 @@
   }
 
   function updateSendLabel() {
-    $('btn-send').textContent = settings.enterAfterSend ? '发送 ⏎' : '发送';
+    $('send-label').textContent = '发送';
+    $('send-key').classList.toggle('hidden', !settings.enterAfterSend);
   }
 
   $('btn-send').addEventListener('click', () => {
@@ -1257,11 +1258,18 @@
   // ----------------------------------------------------------------- settings
   const sheet = $('settings-sheet');
 
+  function syncRangeFill(el) {
+    const min = parseFloat(el.min), max = parseFloat(el.max), v = parseFloat(el.value);
+    el.style.setProperty('--fill', `${((v - min) / (max - min)) * 100}%`);
+  }
+
   function syncSettingsUI() {
     $('set-touch-sens').value = settings.touchSens;
     $('out-touch-sens').textContent = Number(settings.touchSens).toFixed(1);
+    syncRangeFill($('set-touch-sens'));
     $('set-scroll-sens').value = settings.scrollSens;
     $('out-scroll-sens').textContent = Number(settings.scrollSens).toFixed(1);
+    syncRangeFill($('set-scroll-sens'));
     $('set-scroll-invert').checked = !!settings.scrollInvert;
     $('set-enter').checked = !!settings.enterAfterSend;
     $('set-auto-input').checked = !!settings.autoOpenInput;
@@ -1280,11 +1288,13 @@
   $('set-touch-sens').addEventListener('input', (e) => {
     settings.touchSens = parseFloat(e.target.value);
     $('out-touch-sens').textContent = settings.touchSens.toFixed(1);
+    syncRangeFill(e.target);
     saveSettings();
   });
   $('set-scroll-sens').addEventListener('input', (e) => {
     settings.scrollSens = parseFloat(e.target.value);
     $('out-scroll-sens').textContent = settings.scrollSens.toFixed(1);
+    syncRangeFill(e.target);
     saveSettings();
   });
   $('set-scroll-invert').addEventListener('change', (e) => {

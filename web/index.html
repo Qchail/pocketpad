@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0f14">
+  <meta name="theme-color" content="#07080b">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PocketPad">
@@ -15,66 +15,151 @@
   <title>PocketPad</title>
 </head>
 <body>
-  <div class="bg-dots" aria-hidden="true"></div>
+  <div class="bg" aria-hidden="true">
+    <div class="bg-glow bg-glow-a"></div>
+    <div class="bg-glow bg-glow-b"></div>
+    <div class="bg-dots"></div>
+    <div class="bg-vignette"></div>
+  </div>
+
   <div id="app">
     <header>
       <div class="brand">
-        <span class="dot" id="status-dot"></span>
-        <span>PocketPad</span>
-        <span class="conn" id="conn-label">连接中…</span>
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="6.4" y="2.8" width="11.2" height="18.4" rx="3.1" stroke="currentColor" stroke-width="1.35" opacity=".9"/>
+            <path d="M12 16.6h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            <path d="M9.4 7.6c1.4-1 3.6-1 5 0" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".55"/>
+          </svg>
+        </span>
+        <span class="brand-name">PocketPad</span>
+        <span class="brand-sep" aria-hidden="true"></span>
+        <span class="status">
+          <span class="dot" id="status-dot"></span>
+          <span class="conn" id="conn-label">连接中…</span>
+        </span>
       </div>
     </header>
 
     <main>
       <section id="pair-warning" class="card warn hidden">
-        <b>尚未配对</b>
+        <div class="warn-head">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 8v5m0 3.2v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            <path d="M10.3 3.9 2.9 17a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+          <b>尚未配对</b>
+        </div>
         <p>请在 Mac 上启动 PocketPad，然后用终端打印的完整链接（带 <code>?t=…</code>）在 Safari 打开一次。</p>
       </section>
 
       <section id="touchpad" class="touchpad" aria-label="触控板">
         <canvas id="pad-trail" class="pad-trail" aria-hidden="true"></canvas>
+        <div class="pad-hint" aria-hidden="true">
+          <div class="pad-hint-ring">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M5 3.8 18.6 10l-5.5 1.8L10.6 17 5 3.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <p class="pad-hint-title">Touch gestures</p>
+          <div class="pad-hint-list">
+            <div class="hint-row"><span class="hint-finger">单指</span><span>移动 · 轻点单击 · 长按右键 · 双击拖动</span></div>
+            <div class="hint-row"><span class="hint-finger">双指</span><span>滚动 · 捏合缩放</span></div>
+            <div class="hint-row"><span class="hint-finger">三指</span><span>左右切换桌面 · 上下调度中心<br>捏合打开 / 关闭 Launchpad</span></div>
+            <div class="hint-row"><span class="hint-finger">晃动</span><span>快速晃动 · 放大指针定位</span></div>
+          </div>
+        </div>
+        <span class="pad-corner pad-corner-tl" aria-hidden="true"></span>
+        <span class="pad-corner pad-corner-tr" aria-hidden="true"></span>
+        <span class="pad-corner pad-corner-bl" aria-hidden="true"></span>
+        <span class="pad-corner pad-corner-br" aria-hidden="true"></span>
       </section>
 
       <section class="card voice-card hidden" id="input-panel">
+        <div class="grabber" aria-hidden="true"></div>
         <div class="voice-head">
-          <span class="label">文字输入</span>
-          <span class="voice-actions">
-            <button id="btn-close-input" class="link-btn show">✕ 关闭</button>
+          <span class="label">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="3" y="6" width="18" height="12" rx="3" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            文字输入
           </span>
+          <button id="btn-close-input" class="link-btn show" aria-label="关闭输入">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <span>关闭</span>
+          </button>
         </div>
         <textarea id="draft" rows="3"
-          placeholder="输入文字…"
+          placeholder="输入或听写文字…"
           autocapitalize="sentences" autocomplete="off" autocorrect="on"
           spellcheck="false" enterkeyhint="enter"></textarea>
         <div class="btn-row">
-          <button id="btn-clear" class="btn">清空</button>
-          <button id="btn-send" class="btn send">发送 ⏎</button>
+          <button id="btn-clear" class="btn ghost">
+            <span>清空</span>
+          </button>
+          <button id="btn-send" class="btn send">
+            <span id="send-label">发送</span>
+            <span class="send-key" id="send-key">⏎</span>
+          </button>
         </div>
       </section>
 
-      <button id="btn-input" class="icon-btn wide input-fab" aria-label="文字输入">⌨ 输入</button>
-      <button id="btn-settings" class="icon-btn settings-fab" aria-label="设置">⚙</button>
+      <button id="btn-input" class="fab input-fab" aria-label="文字输入">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2.8" y="5.5" width="18.4" height="13" rx="3.2" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M6.8 9.6h.01M10.6 9.6h.01M14.4 9.6h.01M18.2 9.6h.01M7.6 13.4h8.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <span>输入</span>
+      </button>
+
+      <button id="btn-settings" class="fab settings-fab" aria-label="设置">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M19.2 13.3a7.7 7.7 0 0 0 .06-2.6l1.64-1.2-1.7-2.94-1.9.78a7.7 7.7 0 0 0-2.24-1.3L14.7 4h-3.4l-.36 2.04a7.7 7.7 0 0 0-2.24 1.3l-1.9-.78-1.7 2.94 1.64 1.2a7.7 7.7 0 0 0 0 2.6l-1.64 1.2 1.7 2.94 1.9-.78a7.7 7.7 0 0 0 2.24 1.3L11.3 20h3.4l.36-2.04a7.7 7.7 0 0 0 2.24-1.3l1.9.78 1.7-2.94-1.7-1.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+        </svg>
+      </button>
     </main>
 
     <div id="settings-sheet" class="sheet hidden">
       <div class="sheet-inner">
+        <div class="grabber" aria-hidden="true"></div>
         <div class="sheet-head">
-          <b>设置</b>
-          <button id="settings-close" class="icon-btn" aria-label="关闭">✕</button>
+          <div class="sheet-title">
+            <span class="eyebrow">Preferences</span>
+            <b>设置</b>
+          </div>
+          <button id="settings-close" class="icon-btn" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </button>
         </div>
-        <label class="row">
-          <span>触控板灵敏度</span>
-          <input id="set-touch-sens" type="range" min="0.5" max="6" step="0.1">
-          <output id="out-touch-sens"></output>
-        </label>
-        <label class="row">
-          <span>滚动灵敏度</span>
-          <input id="set-scroll-sens" type="range" min="0.3" max="3" step="0.1">
-          <output id="out-scroll-sens"></output>
-        </label>
-        <label class="row switch"><span>反转滚动方向</span><input id="set-scroll-invert" type="checkbox"></label>
-        <label class="row switch"><span>发送时自动按回车</span><input id="set-enter" type="checkbox"></label>
-        <label class="row switch"><span>聚焦电脑输入框时自动弹出</span><input id="set-auto-input" type="checkbox"></label>
+
+        <div class="sheet-group">
+          <label class="row slider-row">
+            <span class="row-label">触控板灵敏度</span>
+            <span class="range-wrap">
+              <input id="set-touch-sens" type="range" min="0.5" max="6" step="0.1">
+              <output id="out-touch-sens"></output>
+            </span>
+          </label>
+          <label class="row slider-row">
+            <span class="row-label">滚动灵敏度</span>
+            <span class="range-wrap">
+              <input id="set-scroll-sens" type="range" min="0.3" max="3" step="0.1">
+              <output id="out-scroll-sens"></output>
+            </span>
+          </label>
+        </div>
+
+        <div class="sheet-group switches">
+          <label class="row switch"><span class="row-label">反转滚动方向</span><input id="set-scroll-invert" type="checkbox"></label>
+          <label class="row switch"><span class="row-label">发送时自动按回车</span><input id="set-enter" type="checkbox"></label>
+          <label class="row switch"><span class="row-label">聚焦电脑输入框时自动弹出</span><input id="set-auto-input" type="checkbox"></label>
+        </div>
       </div>
     </div>
   </div>

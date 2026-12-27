@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 import Quartz
@@ -215,6 +216,193 @@ class _AccessibilityZoom:
             return rc == 0
         except Exception:
             return False
+
+
+class _CursorScale:
+    """Read/change the system cursor size via SkyLight private API."""
+
+    _ready: bool | None = None
+    _cid: int = 0
+    _lib = None
+
+    @classmethod
+    def _init(cls) -> bool:
+        if cls._ready is not None:
+            return cls._ready
+        cls._ready = False
+        try:
+            lib = ctypes.CDLL(
+                "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
+            )
+            lib.CGSMainConnectionID.restype = ctypes.c_uint32
+            lib.CGSGetCursorScale.argtypes = [
+                ctypes.c_uint32, ctypes.POINTER(ctypes.c_float)
+            ]
+            lib.CGSGetCursorScale.restype = ctypes.c_int
+            lib.CGSSetCursorScale.argtypes = [ctypes.c_uint32, ctypes.c_float]
+            lib.CGSSetCursorScale.restype = ctypes.c_int
+            cls._cid = int(lib.CGSMainConnectionID())
+            cls._lib = lib
+            cls._ready = True
+        except Exception:
+            cls._ready = False
+        return cls._ready
+
+    @classmethod
+    def get(cls) -> float | None:
+        if not cls._init():
+            return None
+        try:
+            value = ctypes.c_float(0.0)
+            rc = cls._lib.CGSGetCursorScale(cls._cid, ctypes.byref(value))
+            return float(value.value) if rc == 0 else None
+        except Exception:
+            return None
+
+    @classmethod
+    def set(cls, value: float) -> bool:
+        if not cls._init():
+            return False
+        try:
+            return cls._lib.CGSSetCursorScale(cls._cid, float(value)) == 0
+        except Exception:
+            return False
+
+
+class _ShakeDetector:
+    """Detect rapid back-and-forth pointer movement (shake-to-locate).
+
+    Each axis keeps the cumulative position since its last direction change.
+    A reversal only counts after at least REVERSAL_DEADBAND points of motion
+    so normal small adjustments never look like a shake.  Three reversals
+    inside WINDOW seconds trigger the cursor pulse.
+    """
+
+    WINDOW = 0.55
+    REVERSAL_DEADBAND = 30.0
+    FLIPS_REQUIRED = 3
+
+    def __init__(self) -> None:
+        self._axes = [self._new_axis(), self._new_axis()]
+
+    @staticmethod
+    def _new_axis() -> dict:
+        return {"dir": 0, "cum": 0.0, "extreme": 0.0, "flips": deque(), "last_t": 0.0}
+
+    def reset(self) -> None:
+        self._axes = [self._new_axis(), self._new_axis()]
+
+    def feed(self, dx: float, dy: float, now: float) -> bool:
+        return (
+            self._feed_axis(self._axes[0], float(dx), now)
+            or self._feed_axis(self._axes[1], float(dy), now)
+        )
+
+    def _feed_axis(self, st: dict, delta: float, now: float) -> bool:
+        if st["last_t"] and now - st["last_t"] > self.WINDOW:
+            st["dir"] = 0
+            st["cum"] = 0.0
+            st["extreme"] = 0.0
+            st["flips"].clear()
+        st["last_t"] = now
+        if delta == 0.0:
+            return False
+
+        st["cum"] += delta
+        direction = st["dir"]
+        if direction == 0:
+            dist = st["cum"] - st["extreme"]
+            if abs(dist) >= self.REVERSAL_DEADBAND:
+                st["dir"] = 1 if dist > 0 else -1
+                st["extreme"] = st["cum"]
+            return False
+
+        progress = (st["cum"] - st["extreme"]) * direction
+        if progress > 0:
+            st["extreme"] = st["cum"]
+            return False
+        if -progress < self.REVERSAL_DEADBAND:
+            return False
+
+        # Reversal confirmed: flip direction and record when it happened.
+        st["dir"] = -direction
+        st["extreme"] = st["cum"]
+        flips = st["flips"]
+        flips.append(now)
+        cutoff = now - self.WINDOW
+        while flips and flips[0] < cutoff:
+            flips.popleft()
+        if len(flips) >= self.FLIPS_REQUIRED:
+            flips.clear()
+            return True
+        return False
+
+
+class _CursorLocator:
+    """Temporarily enlarge the macOS cursor after a shake-to-locate gesture."""
+
+    HOLD = 0.9
+    MIN_TARGET = 2.5
+    SCALE_FACTOR = 2.5
+    MAX_TARGET = 4.0
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._deadline = 0.0
+        self._base: float | None = None
+        self._target: float | None = None
+        self._worker: threading.Thread | None = None
+
+    def pulse(self) -> None:
+        with self._lock:
+            self._deadline = time.monotonic() + self.HOLD
+            if self._base is None:
+                base = _CursorScale.get()
+                if base is None:
+                    return
+                target = min(
+                    self.MAX_TARGET, max(self.MIN_TARGET, base * self.SCALE_FACTOR)
+                )
+                if target <= base + 0.05:
+                    return
+                if not _CursorScale.set(target):
+                    return
+                self._base = base
+                self._target = target
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(
+                    target=self._auto_restore,
+                    name="pocketpad-cursor-locator",
+                    daemon=True,
+                )
+                self._worker.start()
+
+    def restore_now(self) -> None:
+        with self._lock:
+            self._deadline = 0.0
+            self._restore_locked()
+
+    def _auto_restore(self) -> None:
+        while True:
+            with self._lock:
+                remaining = self._deadline - time.monotonic()
+                if remaining <= 0:
+                    self._worker = None
+                    self._restore_locked()
+                    return
+            time.sleep(min(max(remaining, 0.01), 0.1))
+
+    def _restore_locked(self) -> None:
+        base, target = self._base, self._target
+        self._base = None
+        self._target = None
+        if base is None:
+            return
+        current = _CursorScale.get()
+        # Only restore if the cursor is still at the size we set; if the user
+        # changed Pointer size in System Settings meanwhile, respect it.
+        if current is not None and target is not None and abs(current - target) <= 0.05:
+            _CursorScale.set(base)
 
 
 def accessibility_trusted() -> bool:
@@ -424,6 +612,8 @@ class InputController:
         self._launchpad_desired_open = False
         self._screen_zoom_acc = 0.0
         self._last_zoom_warning = 0.0
+        self._shake_detector = _ShakeDetector()
+        self._cursor_locator = _CursorLocator()
         # Clear any modifier state left behind by a previous process/gesture.
         self._clear_modifiers()
 
@@ -672,40 +862,47 @@ class InputController:
     def move(self, dx: float, dy: float) -> None:
         dx = max(-self.MAX_STEP, min(self.MAX_STEP, float(dx)))
         dy = max(-self.MAX_STEP, min(self.MAX_STEP, float(dy)))
+        trigger_shake = False
         with self._lock:
             self._pending_x += dx
             self._pending_y += dy
             ix = int(self._pending_x)
             iy = int(self._pending_y)
-            if ix == 0 and iy == 0:
-                return
-            self._pending_x -= ix
-            self._pending_y -= iy
-            x, y = self._position()
-            nx, ny, zoomed = self._zoom_edge_pan(x, y, ix, iy)
-            # While zoomed we pan the viewport via SkyLight, so omit delta
-            # fields (macOS would otherwise edge-pan on them as well and the
-            # two mechanisms would fight).
-            ddx, ddy = (0, 0) if zoomed else (ix, iy)
-            if self._left_down:
-                self._post_mouse(
-                    Quartz.kCGEventLeftMouseDragged, Quartz.kCGMouseButtonLeft, nx, ny,
-                    dx=ddx, dy=ddy,
-                )
-            elif self._right_down:
-                self._post_mouse(
-                    Quartz.kCGEventRightMouseDragged, Quartz.kCGMouseButtonRight, nx, ny,
-                    dx=ddx, dy=ddy,
-                )
+            if self._left_down or self._right_down:
+                self._shake_detector.reset()
             else:
-                self._post_mouse(
-                    Quartz.kCGEventMouseMoved, Quartz.kCGMouseButtonLeft, nx, ny,
-                    dx=ddx, dy=ddy,
-                )
+                trigger_shake = self._shake_detector.feed(dx, dy, time.monotonic())
+            if ix != 0 or iy != 0:
+                self._pending_x -= ix
+                self._pending_y -= iy
+                x, y = self._position()
+                nx, ny, zoomed = self._zoom_edge_pan(x, y, ix, iy)
+                # While zoomed we pan the viewport via SkyLight, so omit delta
+                # fields (macOS would otherwise edge-pan on them as well and the
+                # two mechanisms would fight).
+                ddx, ddy = (0, 0) if zoomed else (ix, iy)
+                if self._left_down:
+                    self._post_mouse(
+                        Quartz.kCGEventLeftMouseDragged, Quartz.kCGMouseButtonLeft, nx, ny,
+                        dx=ddx, dy=ddy,
+                    )
+                elif self._right_down:
+                    self._post_mouse(
+                        Quartz.kCGEventRightMouseDragged, Quartz.kCGMouseButtonRight, nx, ny,
+                        dx=ddx, dy=ddy,
+                    )
+                else:
+                    self._post_mouse(
+                        Quartz.kCGEventMouseMoved, Quartz.kCGMouseButtonLeft, nx, ny,
+                        dx=ddx, dy=ddy,
+                    )
+        if trigger_shake:
+            self._cursor_locator.pulse()
 
     def click(self, button: str = "left", count: int = 1) -> None:
         count = max(1, min(3, int(count)))
         with self._lock:
+            self._shake_detector.reset()
             x, y = self._position()
             if button == "right":
                 down = Quartz.kCGEventRightMouseDown
@@ -752,6 +949,8 @@ class InputController:
 
     def release_all(self) -> None:
         self._swipe_cancel()
+        self._cursor_locator.restore_now()
+        self._shake_detector.reset()
         with self._lock:
             x, y = self._position()
             if self._left_down:

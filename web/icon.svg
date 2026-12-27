@@ -1,12 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0ea5e9"/>
-      <stop offset="1" stop-color="#0f172a"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#191d2b"/>
+      <stop offset="1" stop-color="#07080b"/>
     </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b97ff"/>
+      <stop offset="1" stop-color="#48c9dc"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
   </defs>
-  <rect width="180" height="180" rx="40" fill="url(#g)"/>
-  <rect x="66" y="28" width="48" height="92" rx="10" fill="none" stroke="#e0f2fe" stroke-width="7"/>
-  <circle cx="90" cy="134" r="6" fill="#e0f2fe"/>
-  <path d="M116 96 l28 11 -12 5 9 15 -9 5 -9 -15 -8 10z" fill="#e0f2fe" stroke="#0c4a6e" stroke-width="3" stroke-linejoin="round"/>
+  <rect width="180" height="180" rx="42" fill="url(#bg)"/>
+  <rect x="1" y="1" width="178" height="178" rx="41" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="2"/>
+  <circle cx="90" cy="66" r="58" fill="#6d7cff" opacity=".10"/>
+  <rect x="64" y="34" width="52" height="100" rx="15" fill="none" stroke="url(#accent)" stroke-width="6" filter="url(#glow)"/>
+  <path d="M90 118h.01" stroke="#dfe4ff" stroke-width="7" stroke-linecap="round"/>
+  <path d="M77 56c7-5 19-5 26 0" stroke="url(#accent)" stroke-width="5" stroke-linecap="round" opacity=".6"/>
+  <path d="M117 100l31 12.5-13 5.5 10 17-9.5 5.5-10-17-9 11z" fill="#f1f4ff" stroke="#0b0d14" stroke-width="3" stroke-linejoin="round"/>
 </svg>
