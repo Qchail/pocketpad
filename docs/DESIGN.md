@@ -1,4 +1,4 @@
-# PocketPad — Design
+# pocketpad — Design
 
 ## Architecture
 

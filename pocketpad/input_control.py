@@ -14,17 +14,30 @@ from pathlib import Path
 
 import Quartz
 
+from .paths import is_frozen, resource_path
+
 log = logging.getLogger("pocketpad")
 
 _HELPER_SRC = Path(__file__).with_name("dockswipe_helper.m")
-_HELPER_BIN = Path(__file__).with_name(".dockswipe_helper")
+# Development compiles into the source tree; a frozen .app ships a prebuilt
+# binary under Contents/Frameworks/pocketpad/dockswipe_helper.
+_HELPER_BIN = (
+    resource_path("pocketpad", "dockswipe_helper")
+    if is_frozen()
+    else Path(__file__).with_name(".dockswipe_helper")
+)
 _helper_lock = threading.Lock()
 
 
 def _ensure_dock_swipe_helper() -> Path | None:
-    """Compile the native Dock-swipe helper once (and when its source changes)."""
+    """Return the bundled helper, or compile it in a source checkout."""
     with _helper_lock:
         try:
+            if is_frozen():
+                if _HELPER_BIN.exists():
+                    return _HELPER_BIN
+                log.warning("bundled dockswipe helper missing: %s", _HELPER_BIN)
+                return None
             if (
                 _HELPER_BIN.exists()
                 and _HELPER_BIN.stat().st_mtime >= _HELPER_SRC.stat().st_mtime

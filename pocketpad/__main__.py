@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         from .input_control import accessibility_trusted
 
         info = ensure_cert(config, force=args.regenerate_cert)
-        print(f"PocketPad {__version__}")
+        print(f"pocketpad {__version__}")
         print("辅助功能权限:", "已授予 ✓" if accessibility_trusted() else "未授予（需要在系统设置里手动勾选）")
         print("局域网 IP:", ", ".join(local_ipv4_addresses()) or "(未发现)")
         print("证书模式:", info["mode"], "→", info["cert"])

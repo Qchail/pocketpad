@@ -1,4 +1,4 @@
-"""PocketPad local server: HTTPS static app + WebSocket control channel."""
+"""pocketpad local server: HTTPS static app + WebSocket control channel."""
 
 from __future__ import annotations
 
@@ -28,8 +28,9 @@ from .focus_watch import (
     point_in_element,
 )
 from .input_control import InputController, accessibility_trusted
+from .paths import resource_path
 
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+WEB_DIR = resource_path("web")
 log = logging.getLogger("pocketpad")
 
 MAX_TEXT = 20000
@@ -163,9 +164,9 @@ async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
     profile = {
         "PayloadContent": [
             {
-                "PayloadCertificateFileName": "PocketPad-RootCA.cer",
-                "PayloadDescription": "PocketPad local HTTPS root CA",
-                "PayloadDisplayName": "PocketPad Root CA",
+                "PayloadCertificateFileName": "pocketpad-RootCA.cer",
+                "PayloadDescription": "pocketpad local HTTPS root CA",
+                "PayloadDisplayName": "pocketpad Root CA",
                 "PayloadIdentifier": "local.pocketpad.rootca",
                 "PayloadType": "com.apple.security.root",
                 "PayloadUUID": str(uuid.uuid4()).upper(),
@@ -173,10 +174,10 @@ async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
                 "PayloadContent": der,
             }
         ],
-        "PayloadDescription": "Install the PocketPad local HTTPS root CA",
-        "PayloadDisplayName": "PocketPad Root CA",
+        "PayloadDescription": "Install the pocketpad local HTTPS root CA",
+        "PayloadDisplayName": "pocketpad Root CA",
         "PayloadIdentifier": "local.pocketpad.ca",
-        "PayloadOrganization": "PocketPad",
+        "PayloadOrganization": "pocketpad",
         "PayloadRemovalDisallowed": False,
         "PayloadType": "Configuration",
         "PayloadUUID": str(uuid.uuid4()).upper(),
@@ -187,7 +188,7 @@ async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
         body=data,
         headers={
             "Content-Type": "application/x-apple-aspen-config",
-            "Content-Disposition": 'attachment; filename="PocketPad-CA.mobileconfig"',
+            "Content-Disposition": 'attachment; filename="pocketpad-CA.mobileconfig"',
             "Cache-Control": "no-store",
         },
     )
@@ -378,7 +379,7 @@ def _print_banner(
     elif http_port:
         primary_url = f"http://{ips[0]}:{http_port}/?t={token}"
 
-    lines.append("  PocketPad 已启动 — 用 iPhone 相机扫下面的二维码，或用 Safari 打开地址：")
+    lines.append("  pocketpad 已启动 — 用 iPhone 相机扫下面的二维码，或用 Safari 打开地址：")
     lines.append("")
     if primary_url:
         try:
@@ -403,8 +404,8 @@ def _print_banner(
             ca_url = f"http://{ips[0]}:{http_port}/ca.mobileconfig"
             lines.append("")
             lines.append("  首次使用：用 iPhone 相机扫下面的二维码 → 允许下载描述文件，")
-            lines.append("  到 设置 → 已下载描述文件（或 通用→VPN与设备管理）安装 PocketPad Root CA，")
-            lines.append("  再到 设置→通用→关于本机→证书信任设置 打开 PocketPad Root CA 开关（只需一次）：")
+            lines.append("  到 设置 → 已下载描述文件（或 通用→VPN与设备管理）安装 pocketpad Root CA，")
+            lines.append("  再到 设置→通用→关于本机→证书信任设置 打开 pocketpad Root CA 开关（只需一次）：")
             lines.append("")
             try:
                 from .qrterm import render_terminal_qr
@@ -438,7 +439,85 @@ def _print_banner(
     print("\n".join(lines), flush=True)
 
 
-async def run(config: Config) -> None:
+class ServerRuntime:
+    """A running pocketpad server, shared by the CLI and the menu-bar app."""
+
+    def __init__(
+        self,
+        config: Config,
+        cert_info: dict,
+        controller: InputController,
+        app: web.Application,
+        runner: web.AppRunner,
+        https_port: int | None,
+        http_port: int | None,
+    ) -> None:
+        self.config = config
+        self.cert_info = cert_info
+        self.controller = controller
+        self.app = app
+        self.runner = runner
+        self.https_port = https_port
+        self.http_port = http_port
+        self.ips = local_ipv4_addresses()
+        self._stop_event = asyncio.Event()
+        self._cleaned = False
+
+    @property
+    def hosts(self) -> list[str]:
+        return self.ips or ["127.0.0.1"]
+
+    def _url(self, scheme: str, port: int) -> str:
+        return f"{scheme}://{self.hosts[0]}:{port}/?t={self.config.token}"
+
+    @property
+    def primary_url(self) -> str | None:
+        if self.https_port is not None:
+            return self._url("https", self.https_port)
+        if self.http_port is not None:
+            return self._url("http", self.http_port)
+        return None
+
+    @property
+    def urls(self) -> list[str]:
+        out: list[str] = []
+        if self.https_port is not None:
+            out.extend(f"https://{ip}:{self.https_port}/?t={self.config.token}" for ip in self.hosts)
+        if self.http_port is not None:
+            out.extend(f"http://{ip}:{self.http_port}/?t={self.config.token}" for ip in self.hosts)
+        return out
+
+    @property
+    def ca_download_url(self) -> str | None:
+        ca = self.cert_info.get("ca")
+        if self.cert_info.get("mode") != "mkcert" or ca is None:
+            return None
+        if self.http_port is not None:
+            return f"http://{self.hosts[0]}:{self.http_port}/ca.mobileconfig"
+        if self.https_port is not None:
+            return f"https://{self.hosts[0]}:{self.https_port}/ca.mobileconfig"
+        return None
+
+    @property
+    def ca_path(self) -> str | None:
+        return self.cert_info.get("ca")
+
+    def request_stop(self) -> None:
+        self._stop_event.set()
+
+    async def wait(self) -> None:
+        await self._stop_event.wait()
+
+    async def cleanup(self) -> None:
+        if self._cleaned:
+            return
+        self._cleaned = True
+        self._stop_event.set()
+        await self.runner.cleanup()
+
+
+async def start_server(config: Config) -> ServerRuntime:
+    """Start listening and return a handle; caller must await runtime.cleanup()."""
     cert_info = ensure_cert(config, force=config.regenerate_cert)
     controller = InputController()
     app = make_app(config, controller)
@@ -458,7 +537,18 @@ async def run(config: Config) -> None:
             http_port, _ = await _start_site(
                 runner, config.bind_host, config.http_port, None
             )
-        _print_banner(config, cert_info, https_port, http_port)
-        await asyncio.Event().wait()
-    finally:
+    except BaseException:
         await runner.cleanup()
+        raise
+    return ServerRuntime(
+        config, cert_info, controller, app, runner, https_port, http_port
+    )
+
+
+async def run(config: Config) -> None:
+    runtime = await start_server(config)
+    _print_banner(config, runtime.cert_info, runtime.https_port, runtime.http_port)
+    try:
+        await runtime.wait()
+    finally:
+        await runtime.cleanup()

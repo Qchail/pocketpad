@@ -1,4 +1,4 @@
-/* PocketPad phone client — full-screen trackpad, dictation bridge. */
+/* pocketpad phone client — full-screen trackpad, dictation bridge. */
 (() => {
   'use strict';
 

@@ -1,4 +1,4 @@
-# PocketPad
+# pocketpad
 
 Turn your iPhone into a **full-screen MacBook-style trackpad and voice keyboard** for your Mac — so you can lean back in your chair and web-code from your phone.
 
@@ -33,7 +33,7 @@ Phone UI: full-screen touchpad, floating top bar for status + 「⌨ 输入」pa
 Requirements: macOS, Python 3.10+ (tested on 3.15), `openssl` (or `mkcert`), and **Accessibility permission** for the terminal app you launch from. Pinch-to-zoom uses macOS system screen zoom: enable **系统设置 → 辅助功能 → 缩放 → 配合修饰键使用滚动手势缩放** (System Settings → Accessibility → Zoom → Use scroll gesture with modifier keys to zoom).
 
 ```bash
-cd /Users/qchailqin/orca/projects/PocketPad
+cd /Users/qchailqin/orca/projects/pocketpad
 ./run.sh
 ```
 
@@ -50,13 +50,22 @@ Scan the QR (or open the **https** URL in iPhone Safari, same Wi-Fi). The `?t=` 
 
 Useful flags: `--check` (print IPs, cert mode, AX permission, token), `--regenerate-cert`, `--new-token`, `--https-port`, `--http-port`, `--no-https`, `-v`.
 
+### macOS 菜单栏 App（可选）
+
+```bash
+./scripts/build_mac.sh          # 生成 dist/pocketpad.app
+open dist/pocketpad.app
+```
+
+App 常驻菜单栏，启动时会自动弹出配对二维码窗口；菜单里可以重新显示二维码、复制访问地址/根证书地址、重新生成令牌、查看辅助功能权限和打开日志文件夹。首次使用需要在 **系统设置 → 隐私与安全性 → 辅助功能** 中勾选 **pocketpad** 并重新启动。打包版与开发版共用 `~/.config/pocketpad/` 和配对令牌。需要 Developer ID 签名时：`CODESIGN_IDENTITY="Developer ID Application: …" ./scripts/build_mac.sh`。
+
 ## Required permissions / certificates
 
 1. **Accessibility (辅助功能)** — without it the server cannot synthesize mouse/keyboard events. It will print an AX warning; grant it to the terminal you run `run.sh` from:
    *System Settings → Privacy & Security → Accessibility →* enable Terminal / iTerm / Orca. Then restart `run.sh`. Verify with `./run.sh --check` (`accessibility: granted`).
    *(Synthetic events are also dropped while a Secure Input password field is focused.)*
 2. **HTTPS trust on the phone** — recommended for the PWA and secure-only APIs. 
-   - **Best:** install [mkcert](https://github.com/FiloSottile/mkcert) (`brew install mkcert`), then restart `./run.sh` (it auto-switches to mkcert and prints the CA path). On the iPhone scan the second QR in the banner (or open `http://<mac-ip>:47801/ca.mobileconfig`), allow the profile download, install it via *Settings → Downloaded Profile* (or *General → VPN & Device Management*) — it is named **PocketPad Root CA**, signed by `mkcert …` — then enable full trust in *Settings → General → About → Certificate Trust Settings* (the entry is the mkcert certificate). Fully trusted, no warnings. (`/ca.pem` is also available as a plain certificate download.) On the Mac itself, `mkcert -install` trusts the CA for desktop browsers.
+   - **Best:** install [mkcert](https://github.com/FiloSottile/mkcert) (`brew install mkcert`), then restart `./run.sh` (it auto-switches to mkcert and prints the CA path). On the iPhone scan the second QR in the banner (or open `http://<mac-ip>:47801/ca.mobileconfig`), allow the profile download, install it via *Settings → Downloaded Profile* (or *General → VPN & Device Management*) — it is named **pocketpad Root CA**, signed by `mkcert …` — then enable full trust in *Settings → General → About → Certificate Trust Settings* (the entry is the mkcert certificate). Fully trusted, no warnings. (`/ca.pem` is also available as a plain certificate download.) On the Mac itself, `mkcert -install` trusts the CA for desktop browsers.
    - **Without mkcert:** a self-signed cert is generated. On iPhone Safari tap *Show Details → Visit this website* once.
 3. **Local Network** (iOS 14+) — allow when Safari asks.
 
@@ -79,11 +88,11 @@ Server state lives in `~/.config/pocketpad/`: `state.json` (token), `cert.pem` /
 - **Gyro unavailable:** watch for iOS Safari's "Motion & Orientation Access" setting; must be HTTPS via LAN IP or `.local` (not `localhost`).
 - **mkcert CA not trusted:** reinstall CA profile and enable it in *Certificate Trust Settings*.
 - **Text pasted into the wrong place:** pasting always goes to the currently focused Mac field; make sure the target field is focused before tapping 发送.
-- **Menu bar app?** Not yet — run `./run.sh` from a terminal.
+- **Menu bar app:** run `./scripts/build_mac.sh` and open `dist/pocketpad.app`; logs are in `~/.config/pocketpad/pocketpad.log`.
 
 ## Roadmap (not in MVP)
 
-- Native Swift menu-bar app + `.app` bundle (no terminal needed), auto-start.
+- Login auto-start and Developer ID notarization for the `.app` bundle.
 - Configurable modifier/combo key buttons and on-site keyboard (not just phone IME dictation).
 - mDNS discovery (`pocketpad.local`) and QR code in the banner for instant pairing.
 - Wake the Mac / prevent sleep; multiple phones; app-specific profiles; scroll acceleration; cursor speed curve.
@@ -91,17 +100,19 @@ Server state lives in `~/.config/pocketpad/`: `state.json` (token), `cert.pem` /
 
 ## Research notes (why not off-the-shelf?)
 
-Existing open-source options were surveyed (GitHub API, Nov 2026): no project combines a full-screen iPhone trackpad with MacBook-style gestures + phone-dictation-to-Mac paste. Closest: `rahatsagor/CmdPalm` (macOS 15+ Apple Silicon, browser touchpad + voice typing, AGPL-3.0, license too restrictive to copy), `diegoyleowu/VoiceBridge` (macOS voice paste+Cmd+V+Enter, MIT — needs separate voice input), `yaozixi79-netizen/air-remote` (Android/Windows). PocketPad implements the missing Mac/iPhone path.
+Existing open-source options were surveyed (GitHub API, Nov 2026): no project combines a full-screen iPhone trackpad with MacBook-style gestures + phone-dictation-to-Mac paste. Closest: `rahatsagor/CmdPalm` (macOS 15+ Apple Silicon, browser touchpad + voice typing, AGPL-3.0, license too restrictive to copy), `diegoyleowu/VoiceBridge` (macOS voice paste+Cmd+V+Enter, MIT — needs separate voice input), `yaozixi79-netizen/air-remote` (Android/Windows). pocketpad implements the missing Mac/iPhone path.
 
 ## Project layout
 
 ```
-PocketPad/
+pocketpad/
 ├─ pocketpad/
 │  ├─ __main__.py       # CLI flags, --check
 │  ├─ config.py         # ports, token, state dir
 │  ├─ certs.py          # mkcert or openssl self-signed cert with LAN SANs
 │  ├─ input_control.py  # Quartz mouse/keyboard synthesis, AX check
+│  ├─ macos_app.py      # menu-bar app (status item, QR window, permissions)
+│  ├─ paths.py          # resource paths for source and frozen app
 │  └─ server.py         # aiohttp HTTPS + HTTP + WebSocket server
 ├─ web/
 │  ├─ index.html        # phone UI (full-screen touchpad, collapsible input panel, settings)
@@ -109,8 +120,10 @@ PocketPad/
 │  ├─ app.js            # touch gestures, WS protocol, dictation handoff
 │  ├─ manifest.webmanifest / icon.svg  # PWA "Add to Home Screen"
 ├─ docs/DESIGN.md       # architecture & protocol
+├─ app.py               # entry point for the packaged .app
+├─ scripts/build_mac.sh # PyInstaller build: helper, icon, signing
 ├─ run.sh               # one-command launcher
-└─ requirements.txt
+└─ requirements.txt / requirements-dev.txt
 ```
 
 ## License

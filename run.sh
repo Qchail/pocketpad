@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PocketPad launcher: starts the local HTTPS + WebSocket server.
+# pocketpad launcher: starts the local HTTPS + WebSocket server.
 # Python source changes auto-restart the server (token stays the same, phone reconnects).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"

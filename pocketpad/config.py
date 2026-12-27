@@ -1,4 +1,4 @@
-"""Configuration + persisted state for PocketPad."""
+"""Configuration + persisted state for pocketpad."""
 
 from __future__ import annotations
 

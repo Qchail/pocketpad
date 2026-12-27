@@ -1,6 +1,6 @@
-// Native macOS Dock-swipe gesture helper for PocketPad.
+// Native macOS Dock-swipe gesture helper for pocketpad.
 //
-// Reads line commands from stdin so PocketPad can stream a three-finger
+// Reads line commands from stdin so pocketpad can stream a three-finger
 // trackpad-style swipe (including live progress and release/cancel):
 //
 //   begin <h|v> <progress>

@@ -7,3 +7,5 @@ cert-meta.json
 state.json
 .dockswipe_helper
 .dockswipe_helper.tmp*
+build/
+dist/
