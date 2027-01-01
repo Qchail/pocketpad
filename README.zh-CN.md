@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>把 iPhone 变成 Mac 的全屏触控板和语音键盘。</b><br>
-  不用装 App，不用上架商店，不用注册账号，Safari 打开就能用。
+  不用装 App，不用注册账号，Safari 打开就能用。
 </p>
 
 <p align="center">

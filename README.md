@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Turn your iPhone into a full-screen MacBook-style trackpad and voice keyboard for your Mac.</b><br>
-  No iOS app. No App Store. No account. Just Safari.
+  No iOS app. No account. Just Safari.
 </p>
 
 <p align="center">
