@@ -534,7 +534,6 @@ html.ios-browser .settings-fab { right: calc(35px + env(safe-area-inset-right));
   max-height: calc(var(--vv-height, 100dvh) - 12px);
   overflow-y: auto;
 }
-#shortcut-sheet .sheet-inner > * { flex-shrink: 0; }
 .sc-text-row input[type=text],
 .sc-text-row select {
   flex: 1;
@@ -957,6 +956,7 @@ textarea:focus {
   max-height: calc(100dvh - 12px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   background: linear-gradient(180deg, #161924, #0d0f15 38%);
   border-radius: 24px 24px 0 0;
   border-top: 1px solid var(--line-strong);
@@ -966,6 +966,7 @@ textarea:focus {
   gap: 14px;
   box-shadow: 0 -24px 60px -18px rgba(0, 0, 0, .9);
 }
+.sheet-inner > * { flex-shrink: 0; }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; }
 .sheet-title { display: flex; flex-direction: column; gap: 2px; }
 .eyebrow {
