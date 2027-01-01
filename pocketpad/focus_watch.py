@@ -32,9 +32,21 @@ def _attr(element: Any, name: str) -> Any | None:
 
 def _element_is_editable(element: Any) -> bool:
     role = _attr(element, AX.kAXRoleAttribute)
-    if role in _TEXT_ROLES:
+    editable = _attr(element, "AXEditable")
+    if editable is True:
         return True
-    return _attr(element, "AXEditable") is True
+    if editable is False:
+        return False
+    if role not in _TEXT_ROLES:
+        return False
+    # Finder (and Open/Save file lists) expose file and folder name labels as
+    # AXTextField with AXFilename/AXURL, even though clicking the label only
+    # selects the file. Treat them as editable only while actually renaming.
+    if _attr(element, "AXFilename") is not None or _attr(element, "AXURL") is not None:
+        return _attr(element, "AXFocused") is True
+    # Some native text views (e.g. Electron/Orca chat textarea) don't expose
+    # AXEditable at all, but their role is AXTextArea; trust the role.
+    return True
 
 
 def _frontmost_pid() -> int | None:
