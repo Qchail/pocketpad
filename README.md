@@ -22,7 +22,16 @@
 
 ---
 
-Lean back in your chair, put your iPhone flat on the desk, and use its entire screen as your Mac's trackpad. Single-finger tap to click, long-press to right-click, double-tap-and-hold to drag, two-finger swipe to scroll, pinch to zoom the screen, three-finger swipe to switch Spaces or open Mission Control, pinch to open Launchpad, and shake to find the pointer. When you need to type, tap **⌨ 输入**, dictate with the iOS keyboard, and the text is pasted straight into whatever field is focused on your Mac.
+**Lean back. Your Mac is in your hand.**
+
+You don't have to sit bolt upright and reach for the keyboard while vibe coding.
+
+pocketpad turns your whole iPhone screen into a Mac trackpad and voice keyboard. Lean back, hold the phone, and your cursor and your words follow your lead.
+
+- **Your posture, unfettered.** No more being tied to the desk and mouse. Leaning back is far more comfortable than sitting straight — recline however you like.
+- **Talk instead of type.** Tap **⌨ 输入**, dictate with the iOS keyboard, and hit **发送** — the text is pasted straight into whatever field is focused on your Mac and submitted with Enter.
+- **Readable from farther away.** Reclining puts your eyes farther from the screen, so pinch with two fingers to zoom into the page.
+- **Every gesture, intact.** Tap to click, long-press to right-click, double-tap-and-hold to drag; two-finger swipe to scroll and pinch to zoom; three fingers left/right for Spaces, up/down for Mission Control, pinch for Launchpad; shake the trackpad to magnify and center the pointer.
 
 <!-- Demo: add a screen recording at docs/demo.gif and embed it here:
 <p align="center"><img src="docs/demo.gif" width="720" alt="pocketpad demo"></p>
