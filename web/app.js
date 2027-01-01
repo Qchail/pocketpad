@@ -1379,22 +1379,101 @@
     ['`', '`'],
   ];
   const KEY_LABELS = new Map(KEY_OPTIONS);
+  const KEY_CAP_LABELS = {
+    return: '↩', space: '空格', tab: 'Tab', escape: 'Esc', delete: '⌫', forwarddelete: '⌦',
+    left: '←', right: '→', up: '↑', down: '↓', home: 'Home', end: 'End',
+    pageup: 'PgUp', pagedown: 'PgDn',
+  };
+  const KB_MAIN_ROWS = [
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+    'qwertyuiop'.split(''),
+    [...'asdfghjkl', 'delete'],
+    [...'zxcvbnm', ',', '.', '/'],
+  ];
+  const KB_SPECIAL_ROW = [
+    ['escape', 2], ['tab', 2], ['space', 4], ['return', 2],
+  ];
+  const KB_EXTRA_SYMBOL_ROW = ['-', '=', '[', ']', '\\', ';', "'", '`'];
+  const KB_EXTRA_FN_ROW = Array.from({ length: 12 }, (_, i) => `f${i + 1}`);
+  const KB_EXTRA_NAV_ROW = ['home', 'end', 'pageup', 'pagedown', 'forwarddelete'];
+  const KB_EXTRA_KEYS = new Set([...KB_EXTRA_SYMBOL_ROW, ...KB_EXTRA_FN_ROW, ...KB_EXTRA_NAV_ROW]);
   const shortcutBar = $('shortcut-bar');
   const shortcutSheet = $('shortcut-sheet');
   const shortcutList = $('shortcut-list');
-  const scKeySelect = $('sc-key');
   let editingShortcutId = null;
+  let pickedKey = '';
+  let extraOpen = false;
 
-  for (const [value, label] of KEY_OPTIONS) {
-    const opt = document.createElement('option');
-    opt.value = value;
-    opt.textContent = label;
-    scKeySelect.appendChild(opt);
+  function keyCap(key) {
+    return KEY_CAP_LABELS[key] || (key.length === 1 ? key.toUpperCase() : key.toUpperCase());
   }
-  const emptyKeyOpt = document.createElement('option');
-  emptyKeyOpt.value = '';
-  emptyKeyOpt.textContent = '选择按键…';
-  scKeySelect.prepend(emptyKeyOpt);
+
+  function keyAriaLabel(key) {
+    return KEY_LABELS.get(key) || keyCap(key);
+  }
+
+  function makeKeyboardKey(key, opts = {}) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `sc-key${opts.className ? ` ${opts.className}` : ''}`;
+    btn.dataset.key = key;
+    btn.textContent = keyCap(key);
+    btn.title = keyAriaLabel(key);
+    btn.setAttribute('aria-label', keyAriaLabel(key));
+    btn.setAttribute('aria-pressed', 'false');
+    btn.addEventListener('click', () => selectMainKey(key));
+    return btn;
+  }
+
+  function setExtraOpen(open) {
+    extraOpen = !!open;
+    $('sc-kb-extra').classList.toggle('hidden', !extraOpen);
+    const more = $('sc-kb-more');
+    more.setAttribute('aria-expanded', extraOpen ? 'true' : 'false');
+    more.classList.toggle('open', extraOpen);
+    $('sc-kb-more-label').textContent = extraOpen ? '收起' : 'F1–F12、符号、翻页键';
+  }
+
+  function buildKeyboard() {
+    const rows = $('sc-kb-rows');
+    for (const keys of KB_MAIN_ROWS) {
+      const row = document.createElement('div');
+      row.className = 'sc-kb-row';
+      for (const key of keys) row.appendChild(makeKeyboardKey(key));
+      rows.appendChild(row);
+    }
+    const special = document.createElement('div');
+    special.className = 'sc-kb-row';
+    for (const [key, span] of KB_SPECIAL_ROW) {
+      special.appendChild(makeKeyboardKey(key, { className: `span-${span}` }));
+    }
+    rows.appendChild(special);
+
+    const nav = document.createElement('div');
+    nav.className = 'sc-kb-nav';
+    for (const key of ['left', 'up', 'down', 'right']) {
+      nav.appendChild(makeKeyboardKey(key));
+    }
+    rows.appendChild(nav);
+
+    const extra = $('sc-kb-extra');
+    const addExtra = (labelText, keys, rowClass) => {
+      const label = document.createElement('div');
+      label.className = 'sc-kb-extra-label';
+      label.textContent = labelText;
+      const row = document.createElement('div');
+      row.className = `sc-kb-extra-row${rowClass ? ` ${rowClass}` : ''}`;
+      for (const key of keys) {
+        row.appendChild(makeKeyboardKey(key, {
+          className: /^f\d+$/.test(key) ? 'sc-key-fn' : '',
+        }));
+      }
+      extra.append(label, row);
+    };
+    addExtra('符号', KB_EXTRA_SYMBOL_ROW, 'symbols');
+    addExtra('功能键', KB_EXTRA_FN_ROW, 'fn');
+    addExtra('翻页 / 前删', KB_EXTRA_NAV_ROW, 'nav');
+  }
 
   function parseShortcutCombo(combo) {
     const parts = String(combo || '').split('+').map((p) => p.trim().toLowerCase()).filter(Boolean);
@@ -1438,12 +1517,27 @@
     return [...document.querySelectorAll('#sc-mods .sc-mod.on')].map((el) => el.dataset.mod);
   }
 
+  function updateKeyboardSelection() {
+    for (const btn of document.querySelectorAll('#sc-keyboard .sc-key')) {
+      const on = btn.dataset.key === pickedKey;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    const picked = $('sc-kb-picked');
+    const mods = ['ctrl', 'alt', 'shift', 'cmd']
+      .filter((m) => selectedShortcutMods().includes(m))
+      .map((m) => MODS.find((x) => x.id === m)?.sym || '')
+      .join('');
+    picked.textContent = pickedKey ? `${mods}${keyCap(pickedKey)}` : '未选择';
+    picked.classList.toggle('ready', !!pickedKey);
+  }
+
   function updateShortcutPreview() {
-    const key = scKeySelect.value;
-    const combo = canonicalCombo(selectedShortcutMods(), key);
+    updateKeyboardSelection();
+    const combo = pickedKey ? canonicalCombo(selectedShortcutMods(), pickedKey) : '';
     const preview = $('sc-preview');
     if (!combo) {
-      preview.textContent = '选择按键，可搭配 ⌃ ⌥ ⇧ ⌘ 组合键';
+      preview.textContent = '在下面的虚拟键盘上选一个主按键（可搭配 ⌃ ⌥ ⇧ ⌘）';
       preview.classList.remove('ready');
       return;
     }
@@ -1451,6 +1545,21 @@
     preview.textContent = `${formatCombo(combo)}${double ? '  ×2（连按两次）' : ''}`;
     preview.classList.add('ready');
   }
+
+  function selectMainKey(key) {
+    pickedKey = pickedKey === key ? '' : key;
+    updateShortcutPreview();
+    if (navigator.vibrate) {
+      try { navigator.vibrate(6); } catch (_) {}
+    }
+  }
+
+  buildKeyboard();
+  $('sc-kb-more').addEventListener('click', () => setExtraOpen(!extraOpen));
+  $('sc-kb-clear').addEventListener('click', () => {
+    pickedKey = '';
+    updateShortcutPreview();
+  });
 
   function triggerShortcut(sc) {
     if (!sc || !sc.combo) return;
@@ -1484,7 +1593,8 @@
     editingShortcutId = sc.id;
     const { mods, key } = parseShortcutCombo(sc.combo);
     $('sc-name').value = sc.label;
-    scKeySelect.value = key || '';
+    pickedKey = key || '';
+    setExtraOpen(KB_EXTRA_KEYS.has(pickedKey));
     $('sc-double').checked = !!sc.double;
     for (const chip of document.querySelectorAll('#sc-mods .sc-mod')) {
       const on = mods.includes(chip.dataset.mod);
@@ -1496,6 +1606,8 @@
     updateShortcutPreview();
     sheet.classList.add('hidden');
     shortcutSheet.classList.remove('hidden');
+    const inner = shortcutSheet.querySelector('.sheet-inner');
+    if (inner) inner.scrollTop = 0;
   }
 
   function closeShortcutEditor() {
@@ -1601,7 +1713,6 @@
       updateShortcutPreview();
     });
   }
-  scKeySelect.addEventListener('change', updateShortcutPreview);
   $('sc-double').addEventListener('change', updateShortcutPreview);
   $('sc-name').addEventListener('input', () => {
     const sc = settings.shortcuts.find((item) => item.id === editingShortcutId);
@@ -1616,9 +1727,9 @@
   $('sc-save').addEventListener('click', () => {
     const sc = settings.shortcuts.find((item) => item.id === editingShortcutId);
     if (!sc) return;
-    const key = scKeySelect.value;
+    const key = pickedKey;
     if (!key) {
-      flashEl(scKeySelect);
+      flashEl($('sc-keyboard'));
       updateShortcutPreview();
       return;
     }

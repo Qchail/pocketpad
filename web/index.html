@@ -201,19 +201,25 @@
             <span class="row-label">名称</span>
             <input id="sc-name" type="text" maxlength="12" placeholder="快捷键1" autocomplete="off" autocapitalize="off" spellcheck="false">
           </label>
-          <div class="row sc-mods-row">
-            <span class="row-label">组合键</span>
-            <div class="sc-mods" id="sc-mods">
-              <button type="button" class="sc-mod" data-mod="ctrl" aria-label="Control" title="Control">⌃</button>
-              <button type="button" class="sc-mod" data-mod="alt" aria-label="Option" title="Option">⌥</button>
-              <button type="button" class="sc-mod" data-mod="shift" aria-label="Shift" title="Shift">⇧</button>
-              <button type="button" class="sc-mod" data-mod="cmd" aria-label="Command" title="Command">⌘</button>
+          <div class="sc-kb" id="sc-keyboard" role="group" aria-label="快捷键虚拟键盘">
+            <div class="sc-kb-head">
+              <span class="row-label">按键</span>
+              <span class="sc-kb-picked" id="sc-kb-picked">未选择</span>
+              <button id="sc-kb-clear" class="sc-kb-clear" type="button">清除</button>
             </div>
+            <div class="sc-kb-hint">组合键可多选，再点一个主按键</div>
+            <div class="sc-kb-row sc-kb-mods" id="sc-mods">
+              <button type="button" class="sc-mod" data-mod="ctrl" aria-label="Control" title="Control" aria-pressed="false"><span class="sc-mod-sym">⌃</span><span class="sc-mod-name">Control</span></button>
+              <button type="button" class="sc-mod" data-mod="alt" aria-label="Option" title="Option" aria-pressed="false"><span class="sc-mod-sym">⌥</span><span class="sc-mod-name">Option</span></button>
+              <button type="button" class="sc-mod" data-mod="shift" aria-label="Shift" title="Shift" aria-pressed="false"><span class="sc-mod-sym">⇧</span><span class="sc-mod-name">Shift</span></button>
+              <button type="button" class="sc-mod" data-mod="cmd" aria-label="Command" title="Command" aria-pressed="false"><span class="sc-mod-sym">⌘</span><span class="sc-mod-name">Command</span></button>
+            </div>
+            <div id="sc-kb-rows"></div>
+            <button id="sc-kb-more" class="sc-kb-more" type="button" aria-expanded="false">
+              <span>更多按键</span><span id="sc-kb-more-label">F1–F12、符号、翻页键</span>
+            </button>
+            <div id="sc-kb-extra" class="sc-kb-extra hidden"></div>
           </div>
-          <label class="row sc-text-row">
-            <span class="row-label">按键</span>
-            <select id="sc-key"></select>
-          </label>
           <label class="row switch">
             <span class="row-label">双击（连续按两次）</span>
             <input id="sc-double" type="checkbox">
