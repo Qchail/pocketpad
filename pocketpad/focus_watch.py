@@ -246,6 +246,82 @@ def cursor_position() -> tuple[float, float] | None:
         return None
 
 
+def cursor_is_ibeam() -> bool:
+    """Detect a text I-beam cursor without relying on app accessibility.
+
+    Some apps (notably WeChat) expose no AX text element at all. Their input
+    still switches the system pointer to the standard centered I-beam shape.
+    """
+    try:
+        from AppKit import NSCursor
+
+        cur = NSCursor.currentSystemCursor()
+        if cur is None:
+            return False
+        image = cur.image()
+        if image is None:
+            return False
+        size = image.size()
+        w, h = float(size.width), float(size.height)
+        if w <= 0 or h <= 0 or not (0.72 <= w / h <= 1.38):
+            return False
+        hot = cur.hotSpot()
+        hx, hy = float(hot.x), float(hot.y)
+        return (
+            abs(hx - w / 2.0) <= max(1.0, w * 0.08)
+            and abs(hy - h / 2.0) <= max(1.0, h * 0.08)
+        )
+    except Exception:
+        return False
+
+
+def point_in_front_window_bottom(
+    x: float, y: float, min_rel_y: float = 0.64
+) -> bool:
+    """True if the point sits in the lower part of the front app's window.
+
+    Combined with the I-beam check this avoids treating selectable chat
+    history as an input box, while still matching the compose area at the
+    bottom of AX-less apps like WeChat.
+    """
+    pid = _frontmost_pid()
+    if pid is None:
+        return False
+    try:
+        windows = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID
+        )
+    except Exception:
+        windows = []
+    best: tuple[float, float, float, float, float] | None = None
+    for win in windows or []:
+        try:
+            if int(win.get(Quartz.kCGWindowOwnerPID)) != pid:
+                continue
+            if int(win.get(Quartz.kCGWindowLayer, 0)) != 0:
+                continue
+            b = win.get(Quartz.kCGWindowBounds)
+            if b is None:
+                continue
+            bx = float(b.get("X", 0))
+            by = float(b.get("Y", 0))
+            bw = float(b.get("Width", 0))
+            bh = float(b.get("Height", 0))
+        except (TypeError, ValueError):
+            continue
+        if bw <= 0 or bh <= 0:
+            continue
+        if not (bx <= x <= bx + bw and by <= y <= by + bh):
+            continue
+        area = bw * bh
+        if best is None or area > best[4]:
+            best = (bx, by, bw, bh, area)
+    if best is None:
+        return False
+    bx, by, bw, bh, _ = best
+    return (y - by) / bh >= min_rel_y
+
+
 def editable_at(x: float, y: float) -> bool:
     """True if the element under the screen point is a text input."""
     try:

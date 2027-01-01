@@ -23,12 +23,14 @@ from . import __version__
 from .certs import ensure_cert, local_ipv4_addresses
 from .config import Config
 from .focus_watch import (
+    cursor_is_ibeam,
     cursor_position,
     cursor_target,
     focused_editable,
     is_control_role,
     is_hidden_element,
     point_in_element,
+    point_in_front_window_bottom,
 )
 from .input_control import InputController, accessibility_trusted
 from .paths import resource_path
@@ -139,7 +141,12 @@ async def _focus_watch_loop(app: web.Application) -> None:
         if hit is None:
             last = None
             app["last_live_state"] = None
-            if focus_active and not suppressed:
+            if controller.axless_active():
+                # AX-less app (e.g. WeChat): /tap already opened the phone
+                # input panel. Treat it as focused so we don't send focus_blur
+                # after the short suppression window ends.
+                focus_active = True
+            elif focus_active and not suppressed:
                 focus_active = False
                 clients = [c for c in list(app["ws_clients"]) if not c.closed]
                 if clients:
@@ -151,6 +158,7 @@ async def _focus_watch_loop(app: web.Application) -> None:
                             pass
         else:
             pid, element = hit
+            controller.clear_axless_focus()
             focus_active = True
             if last is None or pid != last[0] or element != last[1]:
                 last = (pid, element)
@@ -293,6 +301,7 @@ async def tap_click(request: web.Request) -> web.StreamResponse:
         before = None
         if not hit_editable and not is_control_role(hit_role):
             before = focused_editable(hit_pid) if hit_pid is not None else focused_editable()
+        controller.clear_axless_focus()
         controller.handle({"type": "click", "button": button, "count": count})
         if hit_editable:
             return True, "hit-editable"
@@ -318,6 +327,17 @@ async def tap_click(request: web.Request) -> web.StreamResponse:
             if time.monotonic() >= deadline:
                 break
             time.sleep(0.004)
+        # WeChat and similar Electron/native apps expose no AX text element at
+        # all. Fall back to the cursor shape plus the bottom compose band of
+        # the front window, then remember this AX-less input session.
+        if (
+            hit_role is None
+            and pos is not None
+            and cursor_is_ibeam()
+            and point_in_front_window_bottom(pos[0], pos[1])
+        ):
+            controller.begin_axless_focus()
+            return True, "axless-text-cursor"
         return False, "no-focus"
 
     # /tap itself decides whether a phone click landed on an input. Suppress

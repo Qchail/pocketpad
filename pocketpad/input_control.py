@@ -663,6 +663,8 @@ class InputController:
         self._shake_detector = _ShakeDetector()
         self._cursor_locator = _CursorLocator()
         self._live_text: str | None = None
+        self._axless_pid: int | None = None
+        self._axless_until = 0.0
         # Clear any modifier state left behind by a previous process/gesture.
         self._clear_modifiers()
 
@@ -1006,6 +1008,7 @@ class InputController:
         self._cursor_locator.restore_now()
         self._shake_detector.reset()
         self._live_text = None
+        self.clear_axless_focus()
         with self._lock:
             x, y = self._position()
             if self._left_down:
@@ -1220,9 +1223,36 @@ class InputController:
         except Exception:
             return None
 
-    @staticmethod
-    def _has_editable_focus() -> bool:
-        return InputController._live_focus() is not None
+    def _has_editable_focus(self) -> bool:
+        return self._live_focus() is not None or self.axless_active()
+
+    def begin_axless_focus(self) -> None:
+        """Remember an AX-inaccessible app's focused input for this session."""
+        try:
+            from .focus_watch import _frontmost_pid
+
+            pid = _frontmost_pid()
+        except Exception:
+            pid = None
+        if pid is None:
+            return
+        self._axless_pid = int(pid)
+        self._axless_until = time.monotonic() + 1800.0
+
+    def clear_axless_focus(self) -> None:
+        self._axless_pid = None
+        self._axless_until = 0.0
+
+    def axless_active(self) -> bool:
+        pid = self._axless_pid
+        if pid is None or time.monotonic() >= self._axless_until:
+            return False
+        try:
+            from .focus_watch import _frontmost_pid
+
+            return _frontmost_pid() == pid
+        except Exception:
+            return False
 
     @staticmethod
     def _set_live_selection(focused, start: int, end: int) -> None:
@@ -1729,6 +1759,9 @@ class InputController:
         focused = self._live_focus()
         state = self._read_live_state(focused)
         if state is None:
+            if focused is None and self.axless_active():
+                self._live_text = ""
+                return {"ok": True, "text": "", "selStart": 0, "selEnd": 0}
             return {"ok": False}
         text, sel_start, sel_end = state
         self._live_text = text
@@ -1758,6 +1791,11 @@ class InputController:
             return
         focused = self._live_focus()
         if focused is None:
+            if not self.axless_active():
+                return
+            if self._live_text is None:
+                self._live_text = ""
+            self._apply_live_text(text, None)
             return
         self._apply_live_text(text, focused)
         prefix_len = self._live_prefix_len(focused)
@@ -1773,6 +1811,12 @@ class InputController:
             self._apply_live_text(text, focused)
             prefix_len = self._live_prefix_len(focused)
             self._apply_live_selection(focused, text, sel_start, sel_end, prefix_len)
+            if enter:
+                self.key("return")
+        elif self.axless_active():
+            if self._live_text is None:
+                self._live_text = ""
+            self._apply_live_text(text, None)
             if enter:
                 self.key("return")
         self._live_text = None

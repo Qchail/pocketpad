@@ -1339,7 +1339,7 @@
   function handleLiveState(m) {
     if (m.reply !== undefined) {
       if (m.reply !== livePullSeq) return;
-      liveReady = true;
+      liveReady = !!m.ok;
       if (closingPanel || inputPanel.classList.contains('hidden')) return;
       if (m.ok) {
         const userChanged = draft.value !== livePullDraft;
