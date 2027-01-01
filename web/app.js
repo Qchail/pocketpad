@@ -68,17 +68,38 @@
   syncViewport();
 
   // ---------------------------------------------------------------- settings
+  const MAX_SHORTCUTS = 8;
+  const DEFAULT_SHORTCUTS = [
+    { id: 's1', label: '快捷键一', combo: '', double: false },
+    { id: 's2', label: '快捷键二', combo: '', double: false },
+  ];
   const DEFAULTS = {
     touchSens: 4.0,
     scrollSens: 1.0,
     scrollInvert: false,
     enterAfterSend: true,
     autoOpenInput: true,
+    showShortcuts: true,
+    shortcuts: DEFAULT_SHORTCUTS,
   };
   const settings = { ...DEFAULTS };
   try {
     Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
   } catch (_) {}
+  function normalizeShortcut(sc, i) {
+    return {
+      id: typeof sc?.id === 'string' && sc.id ? sc.id : `s${i + 1}`,
+      label: (typeof sc?.label === 'string' && sc.label.trim()
+        ? sc.label.trim() : `快捷键${i + 1}`).slice(0, 12),
+      combo: typeof sc?.combo === 'string' ? sc.combo : '',
+      double: !!sc?.double,
+    };
+  }
+  if (!Array.isArray(settings.shortcuts) || settings.shortcuts.length === 0) {
+    settings.shortcuts = DEFAULT_SHORTCUTS.map((item) => ({ ...item }));
+  } else {
+    settings.shortcuts = settings.shortcuts.slice(0, MAX_SHORTCUTS).map(normalizeShortcut);
+  }
   const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
   // ------------------------------------------------------------- WebSocket
@@ -1273,7 +1294,10 @@
     $('set-scroll-invert').checked = !!settings.scrollInvert;
     $('set-enter').checked = !!settings.enterAfterSend;
     $('set-auto-input').checked = !!settings.autoOpenInput;
+    $('set-show-shortcuts').checked = settings.showShortcuts !== false;
     updateSendLabel();
+    renderShortcutBar();
+    renderShortcutSettings();
   }
 
   $('btn-settings').addEventListener('click', () => {
@@ -1309,6 +1333,307 @@
   $('set-auto-input').addEventListener('change', (e) => {
     settings.autoOpenInput = e.target.checked;
     saveSettings();
+  });
+  $('set-show-shortcuts').addEventListener('change', (e) => {
+    settings.showShortcuts = e.target.checked;
+    saveSettings();
+    renderShortcutBar();
+  });
+
+  // ---------------------------------------------------------------- shortcuts
+  const MODS = [
+    { id: 'ctrl', sym: '⌃', label: 'Control' },
+    { id: 'alt', sym: '⌥', label: 'Option' },
+    { id: 'shift', sym: '⇧', label: 'Shift' },
+    { id: 'cmd', sym: '⌘', label: 'Command' },
+  ];
+  const KEY_OPTIONS = [
+    ['return', '↩ 回车 Enter'],
+    ['space', 'Space 空格'],
+    ['tab', '⇥ Tab'],
+    ['escape', 'Esc'],
+    ['delete', '⌫ 删除'],
+    ['forwarddelete', '⌦ 向前删除'],
+    ['left', '← 左'],
+    ['right', '→ 右'],
+    ['up', '↑ 上'],
+    ['down', '↓ 下'],
+    ['home', 'Home'],
+    ['end', 'End'],
+    ['pageup', 'Page Up'],
+    ['pagedown', 'Page Down'],
+    ...Array.from({ length: 12 }, (_, i) => [`f${i + 1}`, `F${i + 1}`]),
+    ...'abcdefghijklmnopqrstuvwxyz'.split('').map((k) => [k, k.toUpperCase()]),
+    ...'0123456789'.split('').map((k) => [k, k]),
+    ['-', '-'], ['=', '= / +（加 Shift）'], ['[', '['], [']', ']'],
+    ['\\', '\\'], [';', ';'], ["'", "'"], [',', ','], ['.', '.'], ['/', '/'],
+    ['`', '`'],
+  ];
+  const KEY_LABELS = new Map(KEY_OPTIONS);
+  const shortcutBar = $('shortcut-bar');
+  const shortcutSheet = $('shortcut-sheet');
+  const shortcutList = $('shortcut-list');
+  const scKeySelect = $('sc-key');
+  let editingShortcutId = null;
+
+  for (const [value, label] of KEY_OPTIONS) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    scKeySelect.appendChild(opt);
+  }
+  const emptyKeyOpt = document.createElement('option');
+  emptyKeyOpt.value = '';
+  emptyKeyOpt.textContent = '选择按键…';
+  scKeySelect.prepend(emptyKeyOpt);
+
+  function parseShortcutCombo(combo) {
+    const parts = String(combo || '').split('+').map((p) => p.trim().toLowerCase()).filter(Boolean);
+    if (!parts.length) return { mods: [], key: '' };
+    const key = parts.pop();
+    const mods = [];
+    for (const raw of parts) {
+      const mod = raw === 'command' ? 'cmd' : raw === 'option' ? 'alt' : raw === 'control' ? 'ctrl' : raw;
+      if (MODS.some((m) => m.id === mod) && !mods.includes(mod)) mods.push(mod);
+    }
+    return { mods, key };
+  }
+
+  function canonicalCombo(mods, key) {
+    const ordered = ['ctrl', 'alt', 'shift', 'cmd'].filter((m) => mods.includes(m));
+    return [...ordered, key].filter(Boolean).join('+');
+  }
+
+  function keyLabel(key) {
+    return KEY_LABELS.get(key) || (key ? key.toUpperCase() : '未设置');
+  }
+
+  function formatCombo(combo) {
+    const { mods, key } = parseShortcutCombo(combo);
+    if (!key) return '未设置';
+    const modSyms = mods
+      .slice()
+      .sort((a, b) => ['ctrl', 'alt', 'shift', 'cmd'].indexOf(a) - ['ctrl', 'alt', 'shift', 'cmd'].indexOf(b))
+      .map((m) => MODS.find((x) => x.id === m)?.sym || m)
+      .join('');
+    return `${modSyms}${keyLabel(key)}`;
+  }
+
+  function shortcutSummary(sc) {
+    if (!sc || !sc.combo) return '未设置';
+    const base = formatCombo(sc.combo);
+    return sc.double ? `${base} ×2` : base;
+  }
+
+  function selectedShortcutMods() {
+    return [...document.querySelectorAll('#sc-mods .sc-mod.on')].map((el) => el.dataset.mod);
+  }
+
+  function updateShortcutPreview() {
+    const key = scKeySelect.value;
+    const combo = canonicalCombo(selectedShortcutMods(), key);
+    const preview = $('sc-preview');
+    if (!combo) {
+      preview.textContent = '选择按键，可搭配 ⌃ ⌥ ⇧ ⌘ 组合键';
+      preview.classList.remove('ready');
+      return;
+    }
+    const double = $('sc-double').checked;
+    preview.textContent = `${formatCombo(combo)}${double ? '  ×2（连按两次）' : ''}`;
+    preview.classList.add('ready');
+  }
+
+  function triggerShortcut(sc) {
+    if (!sc || !sc.combo) return;
+    send({ type: 'key', combo: sc.combo, count: sc.double ? 2 : 1 });
+    if (navigator.vibrate) {
+      try { navigator.vibrate(10); } catch (_) {}
+    }
+  }
+
+  function openShortcutEditor(id) {
+    const sc = settings.shortcuts.find((item) => item.id === id) || settings.shortcuts[0];
+    if (!sc) return;
+    editingShortcutId = sc.id;
+    const { mods, key } = parseShortcutCombo(sc.combo);
+    $('sc-name').value = sc.label;
+    scKeySelect.value = key || '';
+    $('sc-double').checked = !!sc.double;
+    for (const chip of document.querySelectorAll('#sc-mods .sc-mod')) {
+      const on = mods.includes(chip.dataset.mod);
+      chip.classList.toggle('on', on);
+      chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    $('sc-sheet-title').textContent = `编辑 · ${sc.label}`;
+    $('sc-delete').classList.toggle('hidden', settings.shortcuts.length <= 1);
+    updateShortcutPreview();
+    sheet.classList.add('hidden');
+    shortcutSheet.classList.remove('hidden');
+  }
+
+  function closeShortcutEditor() {
+    shortcutSheet.classList.add('hidden');
+    editingShortcutId = null;
+    document.activeElement?.blur?.();
+  }
+
+  function renderShortcutBar() {
+    shortcutBar.textContent = '';
+    const show = settings.showShortcuts !== false;
+    shortcutBar.classList.toggle('hidden', !show);
+    if (!show) return;
+    for (const sc of settings.shortcuts) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sc-quick' + (sc.combo ? '' : ' unset');
+      btn.dataset.id = sc.id;
+      const label = document.createElement('span');
+      label.className = 'sc-quick-label';
+      label.textContent = sc.label;
+      const hint = document.createElement('span');
+      hint.className = 'sc-quick-key';
+      hint.textContent = shortcutSummary(sc);
+      btn.append(label, hint);
+
+      let timer = 0;
+      let startX = 0;
+      let startY = 0;
+      let longFired = false;
+      btn.addEventListener('pointerdown', (e) => {
+        longFired = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          longFired = true;
+          if (navigator.vibrate) {
+            try { navigator.vibrate(15); } catch (_) {}
+          }
+          openShortcutEditor(sc.id);
+        }, 550);
+      });
+      btn.addEventListener('pointermove', (e) => {
+        if (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10) {
+          clearTimeout(timer);
+        }
+      });
+      const cancelPress = () => clearTimeout(timer);
+      btn.addEventListener('pointerup', cancelPress);
+      btn.addEventListener('pointercancel', cancelPress);
+      btn.addEventListener('pointerleave', cancelPress);
+      btn.addEventListener('click', (e) => {
+        if (longFired) {
+          longFired = false;
+          e.preventDefault();
+          return;
+        }
+        if (!sc.combo) {
+          openShortcutEditor(sc.id);
+          return;
+        }
+        triggerShortcut(sc);
+        flashEl(btn);
+      });
+      shortcutBar.appendChild(btn);
+    }
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'sc-edit-btn';
+    edit.setAttribute('aria-label', '编辑快捷键');
+    edit.textContent = '✎';
+    edit.addEventListener('click', () => $('btn-settings').click());
+    shortcutBar.appendChild(edit);
+  }
+
+  function renderShortcutSettings() {
+    shortcutList.textContent = '';
+    for (const sc of settings.shortcuts) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'row sc-setting-row';
+      const label = document.createElement('span');
+      label.className = 'sc-setting-label';
+      label.textContent = sc.label;
+      const combo = document.createElement('span');
+      combo.className = 'sc-setting-combo';
+      combo.textContent = shortcutSummary(sc);
+      const chev = document.createElement('span');
+      chev.className = 'sc-setting-chev';
+      chev.textContent = '›';
+      row.append(label, combo, chev);
+      row.addEventListener('click', () => openShortcutEditor(sc.id));
+      shortcutList.appendChild(row);
+    }
+    $('btn-add-shortcut').classList.toggle('hidden', settings.shortcuts.length >= MAX_SHORTCUTS);
+  }
+
+  for (const chip of document.querySelectorAll('#sc-mods .sc-mod')) {
+    chip.addEventListener('click', () => {
+      chip.classList.toggle('on');
+      chip.setAttribute('aria-pressed', chip.classList.contains('on') ? 'true' : 'false');
+      updateShortcutPreview();
+    });
+  }
+  scKeySelect.addEventListener('change', updateShortcutPreview);
+  $('sc-double').addEventListener('change', updateShortcutPreview);
+  $('sc-name').addEventListener('input', () => {
+    const sc = settings.shortcuts.find((item) => item.id === editingShortcutId);
+    if (sc) $('sc-sheet-title').textContent = `编辑 · ${($('sc-name').value || '').trim() || sc.label}`;
+  });
+  $('sc-name').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('sc-save').click();
+    }
+  });
+  $('sc-save').addEventListener('click', () => {
+    const sc = settings.shortcuts.find((item) => item.id === editingShortcutId);
+    if (!sc) return;
+    const key = scKeySelect.value;
+    if (!key) {
+      flashEl(scKeySelect);
+      updateShortcutPreview();
+      return;
+    }
+    const name = $('sc-name').value.trim().slice(0, 12);
+    sc.label = name || sc.label || '快捷键';
+    sc.combo = canonicalCombo(selectedShortcutMods(), key);
+    sc.double = $('sc-double').checked;
+    saveSettings();
+    renderShortcutBar();
+    renderShortcutSettings();
+    closeShortcutEditor();
+  });
+  $('sc-cancel').addEventListener('click', closeShortcutEditor);
+  $('sc-close').addEventListener('click', closeShortcutEditor);
+  shortcutSheet.addEventListener('click', (e) => {
+    if (e.target === shortcutSheet) closeShortcutEditor();
+  });
+  $('sc-delete').addEventListener('click', () => {
+    if (settings.shortcuts.length <= 1) return;
+    const idx = settings.shortcuts.findIndex((item) => item.id === editingShortcutId);
+    if (idx < 0) return;
+    settings.shortcuts.splice(idx, 1);
+    saveSettings();
+    renderShortcutBar();
+    renderShortcutSettings();
+    closeShortcutEditor();
+  });
+  $('btn-add-shortcut').addEventListener('click', () => {
+    if (settings.shortcuts.length >= MAX_SHORTCUTS) return;
+    const num = settings.shortcuts.length + 1;
+    const names = '一二三四五六七八';
+    const sc = {
+      id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+      label: `快捷键${names[num - 1] || num}`,
+      combo: '',
+      double: false,
+    };
+    settings.shortcuts.push(sc);
+    saveSettings();
+    renderShortcutBar();
+    renderShortcutSettings();
+    openShortcutEditor(sc.id);
   });
 
   // -------------------------------------------------------------------- start

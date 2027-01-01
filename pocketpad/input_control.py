@@ -1075,7 +1075,7 @@ class InputController:
                 time.sleep(0.02)
 
     # --------------------------------------------------------------- keyboard
-    def key(self, combo: str) -> None:
+    def key(self, combo: str, count: int = 1) -> None:
         parts = [p.strip().lower() for p in str(combo).split("+") if p.strip()]
         if not parts:
             return
@@ -1089,8 +1089,15 @@ class InputController:
             mc = MODIFIER_KEYCODES.get(mod)
             if mc is not None and mc not in mod_codes:
                 mod_codes.append(mc)
+        try:
+            count = max(1, min(int(count), 5))
+        except (TypeError, ValueError):
+            count = 1
         with self._lock:
-            self._send_key_events(code, flags, mod_codes)
+            for i in range(count):
+                self._send_key_events(code, flags, mod_codes)
+                if i + 1 < count:
+                    time.sleep(0.08)
 
     def paste(self, text: str, enter: bool = False) -> None:
         """Set clipboard, press Cmd+V, then restore the old clipboard."""
@@ -1346,7 +1353,7 @@ class InputController:
                 msg.get("vel"),
             )
         elif kind == "key":
-            self.key(str(msg.get("combo", "")))
+            self.key(str(msg.get("combo", "")), msg.get("count", 1))
         elif kind == "paste":
             text = msg.get("text", "")
             if isinstance(text, str) and text:
