@@ -339,6 +339,10 @@ async def websocket(request: web.Request) -> web.StreamResponse:
                 text = data.get("text", "")
                 if not isinstance(text, str) or not text or len(text) > MAX_TEXT:
                     continue
+            if kind in ("live_text", "live_commit"):
+                text = data.get("text", "")
+                if not isinstance(text, str) or len(text) > MAX_TEXT:
+                    continue
             await loop.run_in_executor(pool, controller.handle, data)
     finally:
         clients.discard(ws)

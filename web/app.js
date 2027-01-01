@@ -1174,6 +1174,27 @@
   // ---------------------------------------------------------------- voice I/O
   const draft = $('draft');
   const inputPanel = $('input-panel');
+  let liveSyncTimer = 0;
+  let composingDraft = false;
+
+  function queueLiveText(delay = 70) {
+    clearTimeout(liveSyncTimer);
+    liveSyncTimer = setTimeout(() => {
+      liveSyncTimer = 0;
+      send({ type: 'live_text', text: draft.value });
+    }, delay);
+  }
+  function flushLiveText() {
+    if (!liveSyncTimer) return;
+    clearTimeout(liveSyncTimer);
+    liveSyncTimer = 0;
+    send({ type: 'live_text', text: draft.value });
+  }
+  function endLiveText() {
+    clearTimeout(liveSyncTimer);
+    liveSyncTimer = 0;
+    send({ type: 'live_end' });
+  }
 
   function syncPanelHeight() {
     const height = inputPanel.classList.contains('hidden') ? 0 : inputPanel.offsetHeight;
@@ -1210,6 +1231,8 @@
   function closeInputPanel(animate = false) {
     if (inputPanel.classList.contains('hidden') || closingPanel) return;
     closingPanel = true;
+    flushLiveText();
+    endLiveText();
     draft.blur();
     document.body.classList.remove('typing');
     clearTimeout(panelHideTimer);
@@ -1263,6 +1286,19 @@
       if (document.activeElement !== draft) document.body.classList.remove('typing');
     }, 150);
   });
+  draft.addEventListener('input', (e) => {
+    if (composingDraft || e.isComposing) return;
+    queueLiveText();
+  });
+  draft.addEventListener('compositionstart', () => {
+    composingDraft = true;
+    clearTimeout(liveSyncTimer);
+    liveSyncTimer = 0;
+  });
+  draft.addEventListener('compositionend', () => {
+    composingDraft = false;
+    queueLiveText(0);
+  });
   draft.addEventListener('focusout', (e) => {
     if (closingPanel) return;
     const next = e.relatedTarget;
@@ -1310,7 +1346,9 @@
       focusDraft();
       return;
     }
-    send({ type: 'paste', text, enter: settings.enterAfterSend });
+    clearTimeout(liveSyncTimer);
+    liveSyncTimer = 0;
+    send({ type: 'live_commit', text, enter: settings.enterAfterSend });
     draft.value = '';
     flashEl($('btn-send'));
     focusDraft();
@@ -1318,6 +1356,9 @@
 
   $('btn-clear').addEventListener('click', () => {
     draft.value = '';
+    clearTimeout(liveSyncTimer);
+    liveSyncTimer = 0;
+    send({ type: 'live_text', text: '' });
     focusDraft();
   });
 

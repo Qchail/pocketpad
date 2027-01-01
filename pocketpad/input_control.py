@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import threading
 import time
+import unicodedata
 from collections import deque
 from pathlib import Path
 
@@ -653,6 +654,7 @@ class InputController:
         self._last_zoom_warning = 0.0
         self._shake_detector = _ShakeDetector()
         self._cursor_locator = _CursorLocator()
+        self._live_text: str | None = None
         # Clear any modifier state left behind by a previous process/gesture.
         self._clear_modifiers()
 
@@ -995,6 +997,7 @@ class InputController:
         self._swipe_cancel()
         self._cursor_locator.restore_now()
         self._shake_detector.reset()
+        self._live_text = None
         with self._lock:
             x, y = self._position()
             if self._left_down:
@@ -1198,6 +1201,132 @@ class InputController:
 
             threading.Thread(target=restore, daemon=True).start()
 
+    # ------------------------------------------------------------ live typing
+    @staticmethod
+    def _has_editable_focus() -> bool:
+        try:
+            from .focus_watch import _frontmost_pid, focused_editable
+
+            pid = _frontmost_pid()
+            return pid is not None and focused_editable(pid) is not None
+        except Exception:
+            return False
+
+    def _live_paste(self, text: str, select_all: bool = False) -> None:
+        """Paste a live-sync chunk, restoring the clipboard right afterwards."""
+        env = os.environ.copy()
+        for key in ("LC_ALL", "LC_MESSAGES"):
+            env.pop(key, None)
+        env["LANG"] = "en_US.UTF-8"
+        env["LC_CTYPE"] = "UTF-8"
+        old: str | None = None
+        try:
+            r = subprocess.run(
+                ["/usr/bin/pbpaste"], capture_output=True, timeout=1, env=env
+            )
+            old = r.stdout.decode("utf-8", errors="replace")
+        except Exception:
+            old = None
+        try:
+            r = subprocess.run(
+                ["/usr/bin/pbcopy"], input=text.encode("utf-8"),
+                timeout=2, env=env, capture_output=True,
+            )
+            if r.returncode != 0:
+                log.warning("live pbcopy failed: %s", r.stderr.decode(errors="replace"))
+                return
+        except Exception:
+            log.exception("live pbcopy error")
+            return
+        try:
+            if select_all:
+                self.key("cmd+a")
+            self.key("cmd+v")
+        finally:
+            time.sleep(0.06)
+            if old is not None:
+                try:
+                    cur = subprocess.run(
+                        ["/usr/bin/pbpaste"], capture_output=True, timeout=1, env=env
+                    )
+                    if cur.stdout.decode("utf-8", errors="replace") == text:
+                        subprocess.run(
+                            ["/usr/bin/pbcopy"], input=old.encode("utf-8"),
+                            timeout=2, env=env, capture_output=True,
+                        )
+                except Exception:
+                    pass
+
+    def _live_replace(self, text: str) -> None:
+        if text:
+            self._live_paste(text, select_all=True)
+        else:
+            self.key("cmd+a")
+            self.key("delete")
+
+    def _live_backspaces(self, count: int) -> None:
+        with self._lock:
+            for _ in range(count):
+                for is_down in (True, False):
+                    ev = Quartz.CGEventCreateKeyboardEvent(None, 51, is_down)
+                    Quartz.CGEventSetFlags(ev, 0)
+                    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+                    time.sleep(0.02 if is_down else 0.015)
+
+    @staticmethod
+    def _can_backspace(removed: str) -> bool:
+        if not removed or len(removed) > 32:
+            return False
+        for ch in removed:
+            if unicodedata.combining(ch) or ch in ("\u200d", "\ufe0e", "\ufe0f"):
+                return False
+            if unicodedata.category(ch) in ("Mn", "Me"):
+                return False
+        return True
+
+    def _apply_live_text(self, text: str) -> None:
+        old = self._live_text
+        if old is None:
+            if text:
+                self._live_replace(text)
+                self._live_text = text
+            return
+        if text == old:
+            return
+        if text.startswith(old):
+            suffix = text[len(old):]
+            if suffix:
+                self._live_paste(suffix, select_all=False)
+            self._live_text = text
+            return
+        if old.startswith(text):
+            removed = old[len(text):]
+            if self._can_backspace(removed):
+                self._live_backspaces(len(removed))
+                self._live_text = text
+                return
+        self._live_replace(text)
+        self._live_text = text
+
+    def live_text(self, text: str) -> None:
+        if not isinstance(text, str):
+            return
+        if not self._has_editable_focus():
+            return
+        self._apply_live_text(text)
+
+    def live_commit(self, text: str, enter: bool = False) -> None:
+        if not isinstance(text, str):
+            text = ""
+        if self._has_editable_focus():
+            self._apply_live_text(text)
+            if enter:
+                self.key("return")
+        self._live_text = None
+
+    def live_end(self) -> None:
+        self._live_text = None
+
     # --------------------------------------------------------------- gestures
     # Three-finger swipe directions -> default macOS shortcuts.
     # Fingers moving left = go to next space (Space on the right) = Ctrl+Right.
@@ -1390,5 +1519,11 @@ class InputController:
             text = msg.get("text", "")
             if isinstance(text, str) and text:
                 self.paste(text, bool(msg.get("enter", False)))
+        elif kind == "live_text":
+            self.live_text(msg.get("text", ""))
+        elif kind == "live_commit":
+            self.live_commit(msg.get("text", ""), bool(msg.get("enter", False)))
+        elif kind == "live_end":
+            self.live_end()
         elif kind == "release":
             self.release_all()

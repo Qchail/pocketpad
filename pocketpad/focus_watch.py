@@ -64,16 +64,28 @@ def _frontmost_pid() -> int | None:
     except Exception:
         windows = []
     pids: list[int] = []
+    normal_layer_pids: list[int] = []
     own_pid = os.getpid()
+    seen: set[int] = set()
     for win in windows or []:
         try:
             pid = int(win.get(Quartz.kCGWindowOwnerPID))
         except (TypeError, ValueError):
             continue
-        if pid == own_pid or pid in pids:
+        if pid == own_pid:
             continue
-        pids.append(pid)
-    for pid in pids:
+        if pid not in seen:
+            seen.add(pid)
+            pids.append(pid)
+        try:
+            layer = int(win.get(Quartz.kCGWindowLayer, 0))
+        except (TypeError, ValueError):
+            layer = 0
+        # Status-bar / floating IME panels (e.g. Chatterfly, layer 2^31-19)
+        # also report AXFrontmost=True; prefer normal app windows (layer 0).
+        if layer == 0 and pid not in normal_layer_pids:
+            normal_layer_pids.append(pid)
+    for pid in normal_layer_pids + [p for p in pids if p not in normal_layer_pids]:
         try:
             app = AX.AXUIElementCreateApplication(pid)
             try:
