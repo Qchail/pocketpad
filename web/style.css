@@ -19,6 +19,7 @@
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --ease: cubic-bezier(.22, .8, .28, 1);
   --kb-offset: 0px;
+  --panel-height: 0px;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -436,14 +437,14 @@ html.ios-browser .settings-fab { right: calc(35px + env(safe-area-inset-right));
 /* ------------------------------------------------------------ shortcut bar */
 .shortcut-bar {
   position: fixed;
-  left: 50%;
-  bottom: calc(82px + env(safe-area-inset-bottom));
+  left: calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
+  bottom: calc(92px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 17;
   display: flex;
   align-items: stretch;
   gap: 8px;
-  width: min(760px, calc(100vw - 24px));
+  width: calc(100vw - 60px - env(safe-area-inset-left) - env(safe-area-inset-right));
   padding: 2px;
 }
 .shortcut-scroll {
@@ -458,7 +459,12 @@ html.ios-browser .settings-fab { right: calc(35px + env(safe-area-inset-right));
   -webkit-overflow-scrolling: touch;
 }
 .shortcut-scroll::-webkit-scrollbar { display: none; }
-#input-panel:not(.hidden) ~ .shortcut-bar { display: none; }
+#input-panel:not(.hidden) ~ .shortcut-bar {
+  bottom: calc(var(--kb-offset, 0px) + var(--panel-height, 0px) + 10px);
+}
+html.ios-browser.keyboard-open #input-panel:not(.hidden) ~ .shortcut-bar {
+  bottom: calc(var(--kb-offset, 0px) + var(--panel-height, 0px) + 74px);
+}
 .sc-quick,
 .sc-edit-btn,
 .sc-plus-btn {

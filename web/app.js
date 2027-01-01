@@ -1175,12 +1175,19 @@
   const draft = $('draft');
   const inputPanel = $('input-panel');
 
+  function syncPanelHeight() {
+    const height = inputPanel.classList.contains('hidden') ? 0 : inputPanel.offsetHeight;
+    document.documentElement.style.setProperty('--panel-height', `${height}px`);
+  }
+  if (window.ResizeObserver) new ResizeObserver(syncPanelHeight).observe(inputPanel);
+
   function openInputPanel() {
     if (mouseHeld) setMouseHeld(false);
     clearTimeout(panelHideTimer);
     if (panelAnim) { panelAnim.cancel(); panelAnim = null; }
     closingPanel = false;
     inputPanel.classList.remove('hidden', 'closing');
+    syncPanelHeight();
     keepAwake();
   }
   function finishClosePanel() {
@@ -1192,6 +1199,7 @@
     }
     inputPanel.classList.remove('closing');
     inputPanel.classList.add('hidden');
+    syncPanelHeight();
     closingPanel = false;
     const root = document.documentElement;
     root.style.setProperty('--kb-offset', '0px');
@@ -1247,6 +1255,7 @@
   draft.addEventListener('focus', () => {
     openInputPanel();
     document.body.classList.add('typing');
+    syncPanelHeight();
     updateSendLabel();
   });
   draft.addEventListener('blur', () => {
@@ -1280,6 +1289,7 @@
   function focusDraft() {
     document.body.classList.add('typing');
     try { draft.focus({ preventScroll: true }); } catch (_) { draft.focus(); }
+    syncPanelHeight();
   }
 
   function flashEl(el) {
@@ -1615,6 +1625,15 @@
     setMouseHeld(!mouseHeld);
   });
 
+  // Tapping shortcuts while the input panel is open should keep the textarea
+  // focused (and the phone keyboard up).
+  shortcutBar.addEventListener('pointerdown', (e) => {
+    if (!inputPanel.classList.contains('hidden')) {
+      panelButtonPressUntil = performance.now() + 1200;
+    }
+  }, true);
+  shortcutBar.addEventListener('mousedown', (e) => e.preventDefault());
+
   function openShortcutEditor(id) {
     const sc = settings.shortcuts.find((item) => item.id === id) || settings.shortcuts[0];
     if (!sc) return;
@@ -1736,6 +1755,9 @@
         }
         triggerShortcut(sc);
         flashEl(btn);
+        if (!inputPanel.classList.contains('hidden') && document.activeElement !== draft) {
+          focusDraft();
+        }
       });
       scroll.appendChild(btn);
     }
@@ -1746,7 +1768,7 @@
     add.textContent = '＋';
     add.classList.toggle('hidden', settings.shortcuts.length >= MAX_SHORTCUTS);
     add.addEventListener('click', addShortcut);
-    shortcutBar.appendChild(add);
+    scroll.appendChild(add);
   }
 
   function deleteShortcut(id) {
