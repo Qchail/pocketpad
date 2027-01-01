@@ -1417,6 +1417,7 @@
   const shortcutList = $('shortcut-list');
   let editingShortcutId = null;
   let newShortcutId = null;
+  let editorFromSettings = false;
   let pickedKey = '';
   let extraOpen = false;
 
@@ -1621,6 +1622,7 @@
     $('sc-sheet-title').textContent = isNew ? '新增快捷键' : `编辑 · ${sc.label}`;
     $('sc-delete').classList.toggle('hidden', isNew || settings.shortcuts.length <= 1);
     updateShortcutPreview();
+    editorFromSettings = !sheet.classList.contains('hidden');
     sheet.classList.add('hidden');
     shortcutSheet.classList.remove('hidden');
     const inner = shortcutSheet.querySelector('.sheet-inner');
@@ -1641,6 +1643,10 @@
     shortcutSheet.classList.add('hidden');
     editingShortcutId = null;
     document.activeElement?.blur?.();
+    if (editorFromSettings) {
+      editorFromSettings = false;
+      sheet.classList.remove('hidden');
+    }
   }
 
   function addShortcut() {
@@ -1732,23 +1738,51 @@
     shortcutBar.appendChild(add);
   }
 
+  function deleteShortcut(id) {
+    if (settings.shortcuts.length <= 1) return;
+    const idx = settings.shortcuts.findIndex((item) => item.id === id);
+    if (idx < 0) return;
+    settings.shortcuts.splice(idx, 1);
+    if (newShortcutId === id) newShortcutId = null;
+    saveSettings();
+    renderShortcutBar();
+    renderShortcutSettings();
+    if (editingShortcutId === id) closeShortcutEditor();
+  }
+
   function renderShortcutSettings() {
     shortcutList.textContent = '';
     for (const sc of settings.shortcuts) {
-      const row = document.createElement('button');
-      row.type = 'button';
+      const row = document.createElement('div');
       row.className = 'row sc-setting-row';
+      const info = document.createElement('button');
+      info.type = 'button';
+      info.className = 'sc-setting-info';
+      info.setAttribute('aria-label', `编辑 ${sc.label}`);
       const label = document.createElement('span');
       label.className = 'sc-setting-label';
       label.textContent = sc.label;
       const combo = document.createElement('span');
       combo.className = 'sc-setting-combo';
       combo.textContent = shortcutSummary(sc);
-      const chev = document.createElement('span');
-      chev.className = 'sc-setting-chev';
-      chev.textContent = '›';
-      row.append(label, combo, chev);
-      row.addEventListener('click', () => openShortcutEditor(sc.id));
+      info.append(label, combo);
+      info.addEventListener('click', () => openShortcutEditor(sc.id));
+      const actions = document.createElement('div');
+      actions.className = 'sc-setting-actions';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'sc-setting-btn';
+      edit.textContent = '编辑';
+      edit.addEventListener('click', () => openShortcutEditor(sc.id));
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'sc-setting-btn danger';
+      del.textContent = '删除';
+      del.disabled = settings.shortcuts.length <= 1;
+      del.title = del.disabled ? '至少保留一个快捷键' : `删除 ${sc.label}`;
+      del.addEventListener('click', () => deleteShortcut(sc.id));
+      actions.append(edit, del);
+      row.append(info, actions);
       shortcutList.appendChild(row);
     }
     $('btn-add-shortcut').classList.toggle('hidden', settings.shortcuts.length >= MAX_SHORTCUTS);
@@ -1797,13 +1831,7 @@
     if (e.target === shortcutSheet) closeShortcutEditor();
   });
   $('sc-delete').addEventListener('click', () => {
-    if (settings.shortcuts.length <= 1) return;
-    const idx = settings.shortcuts.findIndex((item) => item.id === editingShortcutId);
-    if (idx < 0) return;
-    settings.shortcuts.splice(idx, 1);
-    saveSettings();
-    renderShortcutBar();
-    renderShortcutSettings();
+    if (editingShortcutId) deleteShortcut(editingShortcutId);
     closeShortcutEditor();
   });
   $('btn-add-shortcut').addEventListener('click', addShortcut);

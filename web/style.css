@@ -720,18 +720,28 @@ html.ios-browser .settings-fab { right: calc(35px + env(safe-area-inset-right));
 .sc-group-hint { color: var(--faint); font-size: 10.5px; }
 .sc-setting-row {
   width: 100%;
-  border: none;
   border-top: 1px solid var(--line);
-  background: transparent;
-  font-family: inherit;
-  cursor: pointer;
-  min-height: 46px;
-  padding: 8px 14px;
+  min-height: 48px;
+  padding: 8px 10px 8px 14px;
+  gap: 8px;
   text-align: left;
+}
+.sc-setting-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .sc-setting-label {
   flex: none;
-  max-width: 55%;
+  max-width: 52%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -744,12 +754,33 @@ html.ios-browser .settings-fab { right: calc(35px + env(safe-area-inset-right));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: right;
+  text-align: left;
   font-family: var(--mono);
   font-size: 10.5px;
   color: var(--muted);
 }
-.sc-setting-chev { flex: none; color: var(--faint); font-size: 18px; line-height: 1; }
+.sc-setting-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.sc-setting-btn {
+  min-height: 40px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .04);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sc-setting-btn:active { background: rgba(124, 140, 255, .16); }
+.sc-setting-btn.danger {
+  color: #ff8a8a;
+  border-color: rgba(255, 90, 90, .28);
+  background: rgba(255, 90, 90, .08);
+}
+.sc-setting-btn.danger:active { background: rgba(255, 90, 90, .18); }
+.sc-setting-btn:disabled { opacity: .35; cursor: default; }
 .sc-add-btn {
   width: 100%;
   border: none;
