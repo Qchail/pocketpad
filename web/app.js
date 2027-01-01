@@ -22,6 +22,8 @@
   let panelHideTimer = 0;
   let panelAnim = null;
   let closingPanel = false;
+  let fileBusy = false;
+  let pickPending = false;
   let panelButtonPressUntil = 0;
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
   const isStandalone = navigator.standalone === true ||
@@ -36,6 +38,11 @@
     }
     // Keep geometry frozen while the panel's close animation plays.
     if (closingPanel) return;
+    // While the native file picker is open (or an upload is in flight) iOS
+    // dismisses the keyboard and expands the visual viewport. Freeze the
+    // keyboard-up geometry so the input panel stays put instead of sliding
+    // down behind the floating system sheet.
+    if (pickPending || fileBusy) return;
     // Distance from the layout viewport bottom to the keyboard's top edge.
     const kbOffset = Math.max(0, window.innerHeight - (vv.offsetTop + vv.height));
     const kbOpen = kbOffset > 60;
@@ -43,7 +50,9 @@
     const wasOpen = document.body.classList.contains('keyboard-open');
     // Close as soon as the keyboard starts retracting (or focus leaves the draft).
     const kbClosing = wasOpen && (!kbOpen || kbOffset < kbPeak - 24);
-    if (kbClosing) {
+    // While the iOS file picker / upload owns the field, the keyboard may drop;
+    // keep the panel open and simply pin it to the bottom until focus returns.
+    if (kbClosing && !(pickPending || fileBusy)) {
       kbPeak = 0;
       const panel = $('input-panel');
       if (panel && !panel.classList.contains('hidden')) {
@@ -1176,6 +1185,15 @@
   // ---------------------------------------------------------------- voice I/O
   const draft = $('draft');
   const inputPanel = $('input-panel');
+  const fileInput = $('file-input');
+  const cameraInput = $('camera-input');
+  const btnFile = $('btn-file');
+  const fileLabel = $('file-label');
+  const attachTray = $('attach-tray');
+  const attachPreview = $('attach-preview');
+  const attachNote = $('attach-note');
+  let pickerTimer = 0;
+  let fileLabelTimer = 0;
   let liveSyncTimer = 0;
   let composingDraft = false;
   let suppressLiveSelection = false;
@@ -1294,6 +1312,9 @@
     }
     inputPanel.classList.remove('closing');
     inputPanel.classList.add('hidden');
+    attachTray.classList.add('hidden');
+    attachNote.textContent = '';
+    clearAttachmentPreviews();
     syncPanelHeight();
     closingPanel = false;
     const root = document.documentElement;
@@ -1388,6 +1409,7 @@
   });
   draft.addEventListener('focusout', (e) => {
     if (closingPanel) return;
+    if (fileBusy || pickPending) return;
     const next = e.relatedTarget;
     if (next && inputPanel.contains(next)) return;
     requestAnimationFrame(() => {
@@ -1436,8 +1458,14 @@
     clearTimeout(liveSyncTimer);
     liveSyncTimer = 0;
     lastLocalLiveAt = Date.now();
-    send({ type: 'live_commit', text, enter: settings.enterAfterSend, ...liveSelection() });
-    endLiveText();
+    if (liveReady) {
+      send({ type: 'live_commit', text, enter: settings.enterAfterSend, ...liveSelection() });
+      endLiveText();
+    } else {
+      // No live text mirror (e.g. the Mac field already holds an image
+      // attachment): append the draft at the caret instead of replacing.
+      send({ type: 'paste', text, enter: settings.enterAfterSend });
+    }
     suppressLiveSelection = true;
     draft.value = '';
     flashEl($('btn-send'));
@@ -1450,9 +1478,236 @@
     liveSyncTimer = 0;
     suppressLiveSelection = true;
     draft.value = '';
-    send({ type: 'live_text', text: '', selStart: 0, selEnd: 0 });
+    if (liveReady) send({ type: 'live_text', text: '', selStart: 0, selEnd: 0 });
     focusDraft();
     setTimeout(() => { suppressLiveSelection = false; }, 300);
+  });
+
+  function isImageFile(file) {
+    const type = String((file && file.type) || '').toLowerCase();
+    const name = String((file && file.name) || '');
+    if (type === 'image/gif' || type === 'image/webp' || type === 'image/svg+xml') return false;
+    if (type.startsWith('image/')) return true;
+    return /\.(png|jpe?g|heic|heif|bmp|tiff?)$/i.test(name);
+  }
+
+  async function uploadFile(file) {
+    const image = isImageFile(file);
+    const url = image
+      ? `/upload-image?t=${encodeURIComponent(token)}`
+      : `/upload-file?t=${encodeURIComponent(token)}&name=${encodeURIComponent(file.name || 'file')}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': file.type || (image ? 'image/*' : 'application/octet-stream'),
+      },
+      body: file,
+    });
+    let result = null;
+    try { result = await resp.json(); } catch (_) {}
+    if (resp.status === 413) {
+      throw new Error(image ? '图片过大（最大 32 MB）' : '文件过大（最大 100 MB）');
+    }
+    if (!resp.ok || !result || !result.ok) {
+      throw new Error((result && result.error) || `HTTP ${resp.status}`);
+    }
+  }
+
+  function closeAttachTray() {
+    attachTray.classList.add('hidden');
+    attachNote.textContent = '';
+    syncPanelHeight();
+  }
+  function startPicker(input) {
+    pickPending = true;
+    clearTimeout(pickerTimer);
+    pickerTimer = setTimeout(() => { pickPending = false; }, 300000);
+    input.value = '';
+    input.click();
+  }
+  function finishPicker() {
+    pickPending = false;
+    clearTimeout(pickerTimer);
+    closeAttachTray();
+    focusDraft();
+  }
+  function wirePicker(input) {
+    input.addEventListener('cancel', finishPicker);
+    input.addEventListener('change', () => {
+      const files = Array.from(input.files || []);
+      input.value = '';
+      // iOS only lets the keyboard come back while we are still inside the
+      // picker-close user gesture; do it before the async upload starts.
+      finishPicker();
+      if (files.length) sendFiles(files);
+    });
+  }
+  wirePicker(fileInput);
+  wirePicker(cameraInput);
+
+  let sessionAttachments = [];
+  function renderAttachmentPreviews() {
+    attachPreview.textContent = '';
+    if (!sessionAttachments.length) {
+      attachPreview.classList.add('hidden');
+      return;
+    }
+    attachPreview.classList.remove('hidden');
+    for (const item of sessionAttachments) {
+      const chip = document.createElement('div');
+      chip.className = 'attach-chip';
+      chip.title = `${item.name} · 已贴到电脑`;
+      if (item.url) {
+        const img = document.createElement('img');
+        img.src = item.url;
+        img.alt = item.name || '已贴到电脑的图片';
+        chip.appendChild(img);
+      } else {
+        const icon = document.createElement('span');
+        icon.className = 'attach-file-icon';
+        icon.textContent = '文件';
+        chip.appendChild(icon);
+      }
+      const badge = document.createElement('span');
+      badge.className = 'attach-chip-badge';
+      badge.textContent = '已贴';
+      chip.appendChild(badge);
+      const name = document.createElement('span');
+      name.className = 'attach-chip-name';
+      name.textContent = item.name || '未命名';
+      chip.appendChild(name);
+      attachPreview.appendChild(chip);
+    }
+  }
+  function addAttachmentPreview(file, image) {
+    const item = {
+      name: (file && file.name) || (image ? '图片' : '文件'),
+      url: '',
+    };
+    if (image) {
+      try { item.url = URL.createObjectURL(file); } catch (_) {}
+    }
+    sessionAttachments.push(item);
+    renderAttachmentPreviews();
+    syncPanelHeight();
+  }
+  function clearAttachmentPreviews() {
+    for (const item of sessionAttachments) {
+      if (item.url) {
+        try { URL.revokeObjectURL(item.url); } catch (_) {}
+      }
+    }
+    sessionAttachments = [];
+    renderAttachmentPreviews();
+  }
+
+  btnFile.addEventListener('click', () => {
+    if (fileBusy) return;
+    if (attachTray.classList.contains('hidden')) {
+      attachNote.textContent = '';
+      attachTray.classList.remove('hidden');
+      syncPanelHeight();
+    } else {
+      closeAttachTray();
+    }
+    focusDraft();
+  });
+  $('attach-tray-close').addEventListener('click', () => {
+    closeAttachTray();
+    focusDraft();
+  });
+  $('tray-photo-file').addEventListener('click', () => {
+    if (fileBusy) return;
+    closeAttachTray();
+    startPicker(fileInput);
+  });
+  $('tray-camera').addEventListener('click', () => {
+    if (fileBusy) return;
+    closeAttachTray();
+    startPicker(cameraInput);
+  });
+  $('tray-paste').addEventListener('click', async () => {
+    if (fileBusy) return;
+    attachNote.textContent = '';
+    if (!navigator.clipboard || !navigator.clipboard.read) {
+      attachNote.textContent = '此浏览器不支持读取剪贴板，请用「照片与文件」';
+      return;
+    }
+    try {
+      const items = await navigator.clipboard.read();
+      const files = [];
+      for (const item of items) {
+        const type = (item.types || []).find((t) => t.startsWith('image/'));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        const ext = (type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        files.push(new File([blob], `剪贴板图片.${ext}`, { type }));
+      }
+      if (!files.length) {
+        attachNote.textContent = '剪贴板里没有图片';
+        return;
+      }
+      closeAttachTray();
+      await sendFiles(files);
+    } catch (err) {
+      const msg = String((err && err.message) || err || '');
+      attachNote.textContent = /denied|notallowed|permission/i.test(msg)
+        ? '没有剪贴板权限，请用「照片与文件」'
+        : '读取剪贴板失败，请用「照片与文件」';
+    }
+  });
+
+  async function sendFiles(files) {
+    if (fileBusy || !files.length) return;
+    if (liveReady) flushLiveText();
+    fileBusy = true;
+    btnFile.disabled = true;
+    clearTimeout(fileLabelTimer);
+    let ok = 0;
+    let lastErr = '';
+    const allImages = files.every(isImageFile);
+    for (let i = 0; i < files.length; i++) {
+      fileLabel.textContent = files.length > 1 ? `${i + 1}/${files.length}` : '发送中';
+      try {
+        await uploadFile(files[i]);
+        ok++;
+        addAttachmentPreview(files[i], isImageFile(files[i]));
+      } catch (err) {
+        lastErr = (err && err.message) || '失败';
+      }
+    }
+    fileBusy = false;
+    btnFile.disabled = false;
+    btnFile.title = lastErr || '';
+    if (lastErr) console.warn('file upload:', lastErr);
+    if (ok > 0) {
+      // Attachments now live in the Mac field. Refresh the live baseline so the
+      // phone mirrors the editable text after them instead of disabling sync.
+      if (!inputPanel.classList.contains('hidden')) requestLivePull();
+      flashEl(btnFile);
+      fileLabel.textContent = allImages && ok === files.length ? `已贴${ok}张` : `已传${ok}个`;
+    } else {
+      fileLabel.textContent = '失败';
+      flashEl(btnFile);
+    }
+    fileLabelTimer = setTimeout(() => {
+      fileLabel.textContent = '文件';
+      btnFile.title = '';
+    }, ok > 0 ? 2200 : 1800);
+    focusDraft();
+  }
+
+  draft.addEventListener('paste', (e) => {
+    const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+    const files = [];
+    for (const item of items) {
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+    if (!files.length) return;
+    e.preventDefault();
+    sendFiles(files);
   });
 
   // ----------------------------------------------------------------- settings

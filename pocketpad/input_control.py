@@ -6,6 +6,7 @@ import ctypes
 import logging
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import threading
@@ -30,6 +31,12 @@ _HELPER_BIN = (
     else Path(__file__).with_name(".dockswipe_helper")
 )
 _helper_lock = threading.Lock()
+
+# Attachment placeholders exposed in AXValue by Electron/tiptap editors.
+_ATTACHMENT_TOKEN_RE = re.compile(
+    r"(?:(?:图片|images?)\s*#\d+|(?:文件|files?)\s*[：:][^\n]*)",
+    re.IGNORECASE,
+)
 
 
 def _ensure_dock_swipe_helper() -> Path | None:
@@ -1218,7 +1225,26 @@ class InputController:
         return InputController._live_focus() is not None
 
     @staticmethod
-    def _apply_live_selection(focused, text: str, sel_start, sel_end) -> None:
+    def _set_live_selection(focused, start: int, end: int) -> None:
+        """Set an absolute UTF-16 selection range on the focused Mac field."""
+        if focused is None:
+            return
+        try:
+            if start > end:
+                start, end = end, start
+            value = AX.AXValueCreate(AX.kAXValueCFRangeType, (start, end - start))
+            err = AX.AXUIElementSetAttributeValue(
+                focused[1], AX.kAXSelectedTextRangeAttribute, value
+            )
+            if err != 0:
+                log.debug("AXSelectedTextRange set failed: %s", err)
+        except Exception:
+            log.debug("live selection sync failed", exc_info=True)
+
+    @staticmethod
+    def _apply_live_selection(
+        focused, text: str, sel_start, sel_end, prefix_len: int = 0
+    ) -> None:
         """Move the focused Mac field's caret/selection using the phone offsets."""
         if focused is None or sel_start is None or sel_end is None:
             return
@@ -1230,12 +1256,17 @@ class InputController:
             end = max(0, min(int(sel_end), length))
             if start > end:
                 start, end = end, start
-            value = AX.AXValueCreate(AX.kAXValueCFRangeType, (start, end - start))
-            err = AX.AXUIElementSetAttributeValue(
-                focused[1], AX.kAXSelectedTextRangeAttribute, value
-            )
-            if err != 0:
-                log.debug("AXSelectedTextRange set failed: %s", err)
+            abs_start = prefix_len + start
+            abs_end = prefix_len + end
+            if prefix_len:
+                # Electron/tiptap (Orca) reports and accepts AX offsets that
+                # are shifted by one once an inline attachment placeholder
+                # (图片 #N / 文件：...) exists in the field. A caret at the end
+                # of the raw AXValue is raw_len - 1, and selecting [prefix_len,
+                # raw_len) is (prefix_len - 1, raw_len - 1).
+                abs_start = max(0, abs_start - 1)
+                abs_end = max(0, abs_end - 1)
+            InputController._set_live_selection(focused, abs_start, abs_end)
         except Exception:
             log.debug("live selection sync failed", exc_info=True)
 
@@ -1284,7 +1315,234 @@ class InputController:
                 except Exception:
                     pass
 
-    def _live_replace(self, text: str) -> None:
+    @staticmethod
+    def _save_pasteboard() -> list[list[tuple[str, bytes]]]:
+        """Snapshot every item/type on the general pasteboard for restoration."""
+        try:
+            from AppKit import NSPasteboard
+
+            pb = NSPasteboard.generalPasteboard()
+            saved: list[list[tuple[str, bytes]]] = []
+            for item in pb.pasteboardItems() or []:
+                entries: list[tuple[str, bytes]] = []
+                for typ in item.types() or []:
+                    data = item.dataForType_(typ)
+                    if data is not None:
+                        entries.append((str(typ), bytes(data)))
+                if entries:
+                    saved.append(entries)
+            return saved
+        except Exception:
+            log.debug("pasteboard snapshot failed", exc_info=True)
+            return []
+
+    @staticmethod
+    def _restore_pasteboard(saved: list[list[tuple[str, bytes]]]) -> None:
+        try:
+            from AppKit import NSData, NSPasteboard, NSPasteboardItem
+
+            pb = NSPasteboard.generalPasteboard()
+            pb.clearContents()
+            if not saved:
+                return
+            items = []
+            for entries in saved:
+                item = NSPasteboardItem.alloc().init()
+                for typ, raw in entries:
+                    data = NSData.dataWithBytes_length_(raw, len(raw))
+                    item.setData_forType_(data, typ)
+                items.append(item)
+            if items:
+                pb.writeObjects_(items)
+        except Exception:
+            log.debug("pasteboard restore failed", exc_info=True)
+
+    @staticmethod
+    def _safe_upload_name(name: str) -> str:
+        raw = str(name or "").replace("\x00", "").replace("\\", "/")
+        base = raw.rsplit("/", 1)[-1].strip()
+        base = "".join(ch for ch in base if ch >= " " and ch != "\x7f")
+        if base in ("", ".", ".."):
+            base = "file"
+        if len(base) > 160:
+            p = Path(base)
+            suffix = p.suffix[:20]
+            base = (p.stem[: 160 - len(suffix)] or "file") + suffix
+        return base
+
+    @staticmethod
+    def _received_dir() -> Path:
+        base = Path(
+            os.environ.get("POCKETPAD_STATE_DIR")
+            or (Path.home() / ".config" / "pocketpad")
+        ).expanduser()
+        folder = base / "received"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return folder
+
+    @staticmethod
+    def _unique_path(folder: Path, filename: str) -> Path:
+        candidate = folder / filename
+        if not candidate.exists():
+            return candidate
+        p = Path(filename)
+        stem, suffix = p.stem, p.suffix
+        for i in range(1, 10000):
+            candidate = folder / f"{stem} ({i}){suffix}"
+            if not candidate.exists():
+                return candidate
+        return folder / f"{stem}-{int(time.time())}{suffix}"
+
+    def paste_file(self, path: Path, filename: str = "") -> dict:
+        """Keep an uploaded file under the app data dir and paste it as a file attachment."""
+        if not self._has_editable_focus():
+            return {"ok": False, "error": "当前没有聚焦的可编辑输入框"}
+        folder = self._received_dir()
+        safe_name = self._safe_upload_name(filename or Path(path).name)
+        dest = self._unique_path(folder, safe_name)
+        try:
+            shutil.copyfile(path, dest)
+        except Exception:
+            log.exception("file save failed")
+            return {"ok": False, "error": "保存文件失败"}
+        try:
+            from AppKit import NSURL, NSPasteboard
+
+            pb = NSPasteboard.generalPasteboard()
+            saved = self._save_pasteboard()
+            url = NSURL.fileURLWithPath_(str(dest))
+            pb.clearContents()
+            if not pb.writeObjects_([url]):
+                self._restore_pasteboard(saved)
+                return {"ok": False, "error": "写入剪贴板失败"}
+            time.sleep(0.06)
+            self.key("cmd+v")
+            time.sleep(0.8)
+            try:
+                cur = pb.pasteboardItems() or []
+                same = False
+                if len(cur) == 1:
+                    val = cur[0].stringForType_("public.file-url")
+                    if val is not None and str(val) == str(url.absoluteString()):
+                        same = True
+                if same:
+                    self._restore_pasteboard(saved)
+            except Exception:
+                self._restore_pasteboard(saved)
+            log.info(
+                "file pasted: %s (%d bytes, saved to %s)",
+                dest.name, dest.stat().st_size, dest,
+            )
+            self._live_text = None
+            return {"ok": True, "name": dest.name, "path": str(dest)}
+        except Exception:
+            log.exception("file paste failed")
+            return {"ok": False, "error": "粘贴文件失败"}
+
+    def paste_image_file(self, path: Path) -> dict:
+        """Convert an uploaded image to PNG, put it on the Mac clipboard, and Cmd+V it."""
+        if not self._has_editable_focus():
+            return {"ok": False, "error": "当前没有聚焦的可编辑输入框"}
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix="pocketpad-img-") as tmp:
+            png = Path(tmp) / "image.png"
+            try:
+                res = subprocess.run(
+                    ["/usr/bin/sips", "-s", "format", "png", str(path), "--out", str(png)],
+                    capture_output=True,
+                    timeout=15,
+                )
+            except Exception as exc:
+                log.warning("image convert error: %s", exc)
+                return {"ok": False, "error": "图片转换失败"}
+            if res.returncode != 0 or not png.exists():
+                log.warning(
+                    "image convert failed: %s",
+                    res.stderr.decode("utf-8", errors="replace").strip(),
+                )
+                return {"ok": False, "error": "无法识别图片格式"}
+            png_data = png.read_bytes()
+            tiff_data = None
+            try:
+                from AppKit import NSImage
+
+                img = NSImage.alloc().initWithContentsOfFile_(str(png))
+                if img is not None:
+                    tiff = img.TIFFRepresentation()
+                    if tiff is not None:
+                        tiff_data = bytes(tiff)
+            except Exception:
+                pass
+
+        try:
+            from AppKit import (
+                NSData,
+                NSPasteboard,
+                NSPasteboardItem,
+            )
+
+            pb = NSPasteboard.generalPasteboard()
+            saved = self._save_pasteboard()
+            item = NSPasteboardItem.alloc().init()
+            item.setData_forType_(
+                NSData.dataWithBytes_length_(png_data, len(png_data)), "public.png"
+            )
+            if tiff_data:
+                item.setData_forType_(
+                    NSData.dataWithBytes_length_(tiff_data, len(tiff_data)),
+                    "public.tiff",
+                )
+            pb.clearContents()
+            pb.writeObjects_([item])
+            time.sleep(0.06)
+            self.key("cmd+v")
+            time.sleep(0.8)
+            # Restore the user's clipboard unless they replaced it in the meantime.
+            try:
+                cur = pb.pasteboardItems() or []
+                same = False
+                if len(cur) == 1:
+                    for typ in cur[0].types() or []:
+                        if str(typ) == "public.png":
+                            d = cur[0].dataForType_(typ)
+                            if d is not None and bytes(d) == png_data:
+                                same = True
+                            break
+                if same:
+                    self._restore_pasteboard(saved)
+            except Exception:
+                self._restore_pasteboard(saved)
+            log.info("image pasted: bytes=%d", len(png_data))
+            # Image attachments aren't representable in the phone textarea.
+            # Drop the text-sync baseline and let the phone switch to plain
+            # append mode so it can't select-all/replace the pasted image.
+            self._live_text = None
+            return {"ok": True}
+        except Exception:
+            log.exception("image paste failed")
+            return {"ok": False, "error": "粘贴图片失败"}
+
+    def _live_replace(self, text: str, focused=None) -> None:
+        prefix_len = self._live_prefix_len(focused)
+        if prefix_len:
+            # Attachments before the editable suffix are immutable: replace
+            # only the text after the last attachment placeholder.
+            try:
+                raw = self._live_value(focused[1])
+                total = self._utf16_len(raw) if isinstance(raw, str) else prefix_len
+            except Exception:
+                total = prefix_len
+            # Same one-offset AX quirk as _apply_live_selection: select only
+            # the suffix after the attachment prefix.
+            ax_start = max(0, prefix_len - 1)
+            ax_end = max(ax_start, total - 1)
+            self._set_live_selection(focused, ax_start, ax_end)
+            if text:
+                self._live_paste(text, select_all=False)
+            else:
+                self.key("delete")
+            return
         if text:
             self._live_paste(text, select_all=True)
         else:
@@ -1315,11 +1573,57 @@ class InputController:
     def _utf16_len(text: str) -> int:
         return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
+    @staticmethod
+    def _live_prefix_len(focused) -> int:
+        if focused is None:
+            return 0
+        try:
+            raw = InputController._live_value(focused[1])
+            if isinstance(raw, str):
+                return InputController._split_live_value(raw)[0]
+        except Exception:
+            pass
+        return 0
+
+    @staticmethod
+    def _split_live_value(raw: str) -> tuple[int, str]:
+        """Split an AXValue into (immutable attachment prefix length, editable text).
+
+        The Mac editor keeps all content through its last attachment token
+        (``图片 #1`` / ``文件：...``). The phone textarea mirrors only the text
+        after that point, so typing on the phone appends to the attachment
+        instead of replacing it.
+        """
+        if not isinstance(raw, str):
+            return 0, ""
+        matches = list(_ATTACHMENT_TOKEN_RE.finditer(raw))
+        if not matches:
+            return 0, raw
+        pos = matches[-1].end()
+        tail = raw[pos:]
+        m = re.match(r"[ \t]*(?:\n[ \t]*)?", tail)
+        if m:
+            pos += m.end()
+        return InputController._utf16_len(raw[:pos]), raw[pos:]
+
+    def _caret_to_end(self) -> None:
+        # Keyboard navigation beats AX range offsets in rich editors: after
+        # "图片 #1 " (or "图片 #1\n text") cmd+a/right collapses the caret at
+        # the real end of the field without touching the attachment.
+        self.key("cmd+a")
+        self.key("right")
+        time.sleep(0.06)
+
     def _apply_live_text(self, text: str, focused=None) -> None:
+        prefix_len = self._live_prefix_len(focused)
         old = self._live_text
         if old is None:
             if text:
-                self._live_replace(text)
+                if prefix_len:
+                    self._caret_to_end()
+                    self._live_paste(text, select_all=False)
+                else:
+                    self._live_replace(text, focused)
                 self._live_text = text
             return
         if text == old:
@@ -1330,8 +1634,11 @@ class InputController:
                 # Always append at the end of the Mac field; its caret may not
                 # be at the end after syncing the phone selection.
                 if focused is not None:
-                    end = self._utf16_len(old)
-                    self._apply_live_selection(focused, old, end, end)
+                    if prefix_len:
+                        self._caret_to_end()
+                    else:
+                        end = self._utf16_len(old)
+                        self._apply_live_selection(focused, old, end, end, prefix_len)
                 self._live_paste(suffix, select_all=False)
             self._live_text = text
             return
@@ -1341,12 +1648,15 @@ class InputController:
                 if focused is not None:
                     # Backspace deletes before the caret, so place it at the end
                     # of the old (longer) text, not the new shorter text.
-                    end = self._utf16_len(old)
-                    self._apply_live_selection(focused, old, end, end)
+                    if prefix_len:
+                        self._caret_to_end()
+                    else:
+                        end = self._utf16_len(old)
+                        self._apply_live_selection(focused, old, end, end, prefix_len)
                 self._live_backspaces(len(removed))
                 self._live_text = text
                 return
-        self._live_replace(text)
+        self._live_replace(text, focused)
         self._live_text = text
 
     @staticmethod
@@ -1369,6 +1679,17 @@ class InputController:
         return text
 
     @staticmethod
+    def _live_has_attachment(text: str) -> bool:
+        """Detect rich-text attachment placeholders exposed in AXValue.
+
+        Electron/tiptap (e.g. Orca's chat box) renders attachments as
+        ``图片 #1`` or ``文件：name.ext`` in AXValue. Treating those as editable
+        text makes phone sync show fake placeholders and lets a full replace
+        delete the attached file/image.
+        """
+        return bool(_ATTACHMENT_TOKEN_RE.search(text))
+
+    @staticmethod
     def _read_live_state(focused):
         """Read (text, selStart, selEnd) from a focused AX editable element."""
         if focused is None:
@@ -1377,9 +1698,11 @@ class InputController:
             from .focus_watch import _attr
 
             element = focused[1]
-            text = InputController._live_value(element)
-            if not isinstance(text, str):
+            raw_text = InputController._live_value(element)
+            if not isinstance(raw_text, str):
                 return None
+            prefix_len, text = InputController._split_live_value(raw_text)
+            full_length = len(raw_text.encode("utf-16-le", "surrogatepass")) // 2
             length = len(text.encode("utf-16-le", "surrogatepass")) // 2
             sel_start = length
             sel_end = length
@@ -1390,10 +1713,11 @@ class InputController:
                         raw, AX.kAXValueCFRangeType, None
                     )
                     if ok and isinstance(rng, (tuple, list)) and len(rng) == 2:
-                        loc = max(0, min(int(rng[0]), length))
+                        loc = max(0, min(int(rng[0]), full_length))
                         sel_len = max(0, int(rng[1]))
-                        sel_start = loc
-                        sel_end = min(length, loc + sel_len)
+                        abs_end = min(full_length, loc + sel_len)
+                        sel_start = max(0, min(length, loc - prefix_len))
+                        sel_end = max(sel_start, min(length, abs_end - prefix_len))
                 except Exception:
                     pass
             return text, sel_start, sel_end
@@ -1436,7 +1760,8 @@ class InputController:
         if focused is None:
             return
         self._apply_live_text(text, focused)
-        self._apply_live_selection(focused, text, sel_start, sel_end)
+        prefix_len = self._live_prefix_len(focused)
+        self._apply_live_selection(focused, text, sel_start, sel_end, prefix_len)
 
     def live_commit(
         self, text: str, enter: bool = False, sel_start=None, sel_end=None
@@ -1446,7 +1771,8 @@ class InputController:
         focused = self._live_focus()
         if focused is not None:
             self._apply_live_text(text, focused)
-            self._apply_live_selection(focused, text, sel_start, sel_end)
+            prefix_len = self._live_prefix_len(focused)
+            self._apply_live_selection(focused, text, sel_start, sel_end, prefix_len)
             if enter:
                 self.key("return")
         self._live_text = None

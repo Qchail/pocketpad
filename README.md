@@ -39,6 +39,7 @@ pocketpad turns your whole phone screen into a Mac trackpad and voice keyboard. 
 
 - **Your posture, unfettered.** No more being tied to the desk and mouse. Leaning back is far more comfortable than sitting straight — recline however you like.
 - **Talk instead of type.** Tap **⌨ 输入** and type or dictate with your system keyboard — the phone input mirrors the focused Mac field both ways: existing text appears on the phone when you open input, and text plus caret/selection sync live in either direction (typing, edits, deletions, and cursor moves all mirror); hit **发送** to finish and optionally submit with Enter.
+- **Images and files too.** Tap **文件** to open the in-page attach tray (照片与文件 / 拍照或录像 / 粘贴图片 / 返回键盘; multi-select and clipboard paste supported). Uploaded items show as thumbnails/file tiles with an **已贴** badge above the phone's buttons. Images are pasted at the caret of the focused Mac field; other files are saved to `~/.config/pocketpad/received/` on the Mac and pasted as file attachments. Live text mirroring stays on for the editable text after the attachment; typing or editing on either side updates only that suffix, never the attachment itself.
 - **Readable from farther away.** Reclining puts your eyes farther from the screen, so pinch with two fingers to zoom into the page.
 - **Every gesture, intact.** Tap to click, long-press to right-click, double-tap-and-hold to drag; for press-then-slide flows like screenshot selection, the bottom-left **Hold / Release** button locks and releases the left mouse button; two-finger swipe to scroll and pinch to zoom; three fingers left/right for Spaces, up/down for Mission Control, pinch for Launchpad; shake the trackpad to magnify and center the pointer.
 - **On-screen shortcut keys.** Keep buttons like **快捷键1 / 快捷键2** at the bottom of the phone screen; one tap sends the configured key combo or double-press to your Mac. Customize the label, modifiers, key, and double-press from **设置 → 屏幕快捷键** with the built-in virtual keyboard (tap modifiers, then a main key; **More** adds F1–F12, symbols, and page keys), or long-press a button to edit it.
@@ -74,6 +75,7 @@ pocketpad turns your whole phone screen into a Mac trackpad and voice keyboard. 
 ### Text & voice
 
 - Tap **⌨ 输入**, type or use your system keyboard's mic to dictate (Siri on iPhone, Gboard / other IMEs on Android); the phone input opens with the focused Mac field's existing text and stays in two-way sync, including edits, deletions, and caret/selection moves. Tap **发送** to finish the input session — optionally followed by Return.
+- Tap **文件** to open the in-page attach tray (keeps the system keyboard up): **照片与文件** opens the system picker (multi-select from photo library / Files), **拍照或录像** opens the camera directly, **粘贴图片** reads an image from the clipboard, and **返回键盘** closes the tray. You can also paste files into the textarea. Images (PNG / JPEG / HEIC, etc.) are converted to PNG and pasted at the caret of the focused Mac field. Other files (≤ 100 MB) are saved to `~/.config/pocketpad/received/` on the Mac and pasted as file attachments. Each successful upload shows a thumbnail/file tile with a **已贴** badge above the phone's buttons so you can confirm what reached the Mac (cleared when the panel closes). After an attachment is pasted, the phone mirrors only the text after it; typing on either side updates that suffix without overwriting attachments.
 - **清空** clears the phone draft and the text already synced into the Mac field.
 - Focus-aware: when a text field gains focus on the Mac, the input panel can pop up automatically (toggle in settings).
 - Phone-side settings: touchpad sensitivity, scroll sensitivity, invert scroll, auto-Enter after send, auto-open input panel.
@@ -162,7 +164,8 @@ Allow it when Safari asks on iPhone (Android normally needs no separate prompt; 
 1. Start `./run.sh` (or the menu-bar app). On first run, trust the CA (step ①) if you want a clean browser/PWA experience, then scan the touchpad QR (step ②).
 2. Put the phone flat and use the whole screen as the touchpad. See the gesture table above.
 3. Tap **⌨ 输入** → the textarea focuses and the system keyboard appears → tap the 🎤 dictation key on the keyboard (Siri on iPhone, Gboard / other IMEs on Android) → speak → tap **发送**. The text is pasted into whatever Mac field is focused and, by default, followed by Return.
-4. Tap **关闭** to hide the input panel and return to the touchpad.
+4. To send images or files, tap **文件** at the bottom of the input panel to open the attach tray, then choose **照片与文件** (system picker, multi-select), **拍照或录像** (camera), or **粘贴图片** (clipboard); you can also paste files into the textarea. Uploaded images/files appear as thumbnails/file tiles with a **已贴** badge above the phone's buttons. Images are pasted at the caret of the focused Mac field; other files are saved to `~/.config/pocketpad/received/` on the Mac and pasted as file attachments. Type additional text to mirror it after the attachment, then tap **发送** to send.
+5. Tap **关闭** to hide the input panel and return to the touchpad.
 
 ## Configuration
 
@@ -174,6 +177,7 @@ Server state lives in `~/.config/pocketpad/`:
 | `cert.pem` / `key.pem` | TLS certificate with all local IPs as SANs |
 | `cert-meta.json` | cert mode, names, and CA path |
 | `pocketpad.log` | menu-bar app log |
+| `received/` | files sent from the phone (plain files are stored here; images are pasted directly without saving) |
 
 Override the directory with the `POCKETPAD_STATE_DIR` environment variable. Phone-side settings are stored per-device in `localStorage`.
 
@@ -208,6 +212,7 @@ Override the directory with the `POCKETPAD_STATE_DIR` environment variable. Phon
 | HTTPS page won't load on phone | Firewall blocking 47800/47801; or the cert does not cover the current IP (restart the server to re-issue). `curl -k https://<mac-ip>:47800/healthz` isolates it. |
 | A click lands somewhere unexpected | The focus watcher popped the input panel; or you tapped the pad instead of a system keyboard button. Toggle auto-open in settings. |
 | Text pasted into the wrong field | Pasting goes to whatever is focused on the Mac — tap the target field first (or let auto-open focus it). |
+| Image / file won't paste | Make sure an editable text field is focused on the Mac and that the target app accepts pasted attachments. Images are limited to 32 MB (PNG / JPEG / HEIC, etc. are converted to PNG first); other files are limited to 100 MB, saved to `~/.config/pocketpad/received/`, then pasted as file attachments. |
 | Two-finger scroll feels wrong | Tune scroll sensitivity / invert scroll in the phone settings sheet. |
 | How do I use it on iPhone? | Open the tokenized HTTPS link in Safari and use **Add to Home Screen**. Without the CA, tap *Show Details → Visit this website* on the warning; with the CA, scan the `/ca.mobileconfig` QR, install the profile in *Settings → Profile Downloaded*, then enable full trust in *Settings → General → About → Certificate Trust Settings*. Voice input uses the system keyboard's 🎤 dictation (Siri). |
 | How do I use it on Android? | Open the tokenized HTTPS link in Chrome and use **Add to Home Screen**. Without the CA, tap *Advanced → Proceed* on the warning; with the CA, open `http://<mac-ip>:47801/ca.pem` and import it under *Settings → Security → Encryption & credentials → Install a certificate → CA certificate* (wording varies by OEM). Voice input uses the system keyboard's dictation (Gboard, etc.). Note: some Android skins reserve three-finger gestures for screenshots or use edge-back gestures that may clash with trackpad gestures; adjust them in the system gesture settings if needed. |

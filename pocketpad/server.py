@@ -6,8 +6,11 @@ import asyncio
 import base64
 import json
 import logging
+import mimetypes
 import plistlib
+import shutil
 import ssl
+import tempfile
 import time
 import uuid
 from collections import deque
@@ -34,6 +37,8 @@ WEB_DIR = resource_path("web")
 log = logging.getLogger("pocketpad")
 
 MAX_TEXT = 20000
+MAX_IMAGE_BYTES = 32 * 1024 * 1024
+MAX_FILE_BYTES = 100 * 1024 * 1024
 
 
 @web.middleware
@@ -48,7 +53,9 @@ async def _static_no_cache(request: web.Request, handler):
 
 
 def make_app(config: Config, controller: InputController) -> web.Application:
-    app = web.Application(middlewares=[_static_no_cache])
+    app = web.Application(
+        middlewares=[_static_no_cache], client_max_size=128 * 1024 * 1024
+    )
     app["config"] = config
     app["controller"] = controller
     app["input_pool"] = ThreadPoolExecutor(
@@ -66,6 +73,8 @@ def make_app(config: Config, controller: InputController) -> web.Application:
     app.router.add_get("/ca.mobileconfig", ca_mobileconfig)
     app.router.add_get("/ws", websocket)
     app.router.add_post("/tap", tap_click)
+    app.router.add_post("/upload-image", upload_image)
+    app.router.add_post("/upload-file", upload_file)
     app.router.add_static("/static", WEB_DIR, show_index=False)
     app.on_startup.append(_on_startup)
     app.on_shutdown.append(_on_shutdown)
@@ -327,6 +336,104 @@ async def tap_click(request: web.Request) -> web.StreamResponse:
         "reason": reason,
     })
     return web.json_response({"ok": True, "focus": bool(focus)})
+
+
+async def upload_image(request: web.Request) -> web.StreamResponse:
+    """Accept one image from the phone and paste it into the focused Mac input."""
+    config: Config = request.app["config"]
+    if request.query.get("t") != config.token:
+        raise web.HTTPUnauthorized(text="bad token")
+    ctype = (request.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+    if not ctype.startswith("image/"):
+        raise web.HTTPUnsupportedMediaType(text="image content-type required")
+    length = request.content_length
+    if length is not None and length > MAX_IMAGE_BYTES:
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=MAX_IMAGE_BYTES, actual_size=length, text="image too large"
+        )
+    data = await request.read()
+    if not data:
+        raise web.HTTPBadRequest(text="empty image")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=MAX_IMAGE_BYTES, actual_size=len(data), text="image too large"
+        )
+    suffix = mimetypes.guess_extension(ctype) or ".img"
+    tmpdir = Path(tempfile.mkdtemp(prefix="pocketpad-upload-"))
+    src = tmpdir / ("phone-image" + suffix)
+    src.write_bytes(data)
+    controller: InputController = request.app["controller"]
+    pool: ThreadPoolExecutor = request.app["input_pool"]
+    loop = asyncio.get_running_loop()
+
+    def do_paste() -> dict:
+        try:
+            return controller.paste_image_file(src)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    result = await loop.run_in_executor(pool, do_paste)
+    events = request.app["debug_events"]
+    events.append({
+        "t": round(time.time() % 10000, 2),
+        "kind": "image",
+        "bytes": len(data),
+        "type": ctype,
+        "ok": bool(result.get("ok")),
+    })
+    log.info(
+        "image upload from %s: %d bytes %s -> %s",
+        request.remote, len(data), ctype, result.get("ok"),
+    )
+    return web.json_response(result, status=200 if result.get("ok") else 400)
+
+
+async def upload_file(request: web.Request) -> web.StreamResponse:
+    """Accept any file from the phone, keep it on the Mac, and paste it as an attachment."""
+    config: Config = request.app["config"]
+    if request.query.get("t") != config.token:
+        raise web.HTTPUnauthorized(text="bad token")
+    length = request.content_length
+    if length is not None and length > MAX_FILE_BYTES:
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=MAX_FILE_BYTES, actual_size=length, text="file too large"
+        )
+    data = await request.read()
+    if not data:
+        raise web.HTTPBadRequest(text="empty file")
+    if len(data) > MAX_FILE_BYTES:
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=MAX_FILE_BYTES, actual_size=len(data), text="file too large"
+        )
+    filename = request.query.get("name", "")
+    tmpdir = Path(tempfile.mkdtemp(prefix="pocketpad-upload-"))
+    src = tmpdir / "upload.bin"
+    src.write_bytes(data)
+    controller: InputController = request.app["controller"]
+    pool: ThreadPoolExecutor = request.app["input_pool"]
+    loop = asyncio.get_running_loop()
+
+    def do_paste() -> dict:
+        try:
+            return controller.paste_file(src, filename)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    result = await loop.run_in_executor(pool, do_paste)
+    events = request.app["debug_events"]
+    events.append({
+        "t": round(time.time() % 10000, 2),
+        "kind": "file",
+        "name": result.get("name") or filename,
+        "bytes": len(data),
+        "type": request.headers.get("Content-Type", ""),
+        "ok": bool(result.get("ok")),
+    })
+    log.info(
+        "file upload from %s: %s (%d bytes) -> %s",
+        request.remote, result.get("name") or filename, len(data), result.get("ok"),
+    )
+    return web.json_response(result, status=200 if result.get("ok") else 400)
 
 
 async def websocket(request: web.Request) -> web.StreamResponse:
