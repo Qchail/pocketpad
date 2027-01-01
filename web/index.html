@@ -2,7 +2,65 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta id="pp-viewport" name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <script>
+    // iOS Safari 会记住上一次的页面（捏合/自动）缩放比例，刷新时先以放大状态
+    // 绘制，再等脚本执行就晚了。这里在首屏绘制前同步把 visual viewport 拉回 1:1，
+    // 不刷新、不跳转，避免“先变大、卡一会儿才正常”。
+    (function () {
+      var meta = document.getElementById('pp-viewport');
+      var base = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+      var alt = 'width=device-width, initial-scale=1.0001, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+      var samples = window.__ppZoomSamples = window.__ppZoomSamples || [];
+      function snap(stage, scale) {
+        var vv = window.visualViewport;
+        samples.push({
+          stage: stage,
+          t: Math.round(performance.now()),
+          scale: +Number(vv && vv.scale != null ? vv.scale : 1).toFixed(3),
+          w: window.innerWidth,
+          h: window.innerHeight,
+          dpr: window.devicePixelRatio,
+          sw: screen.width,
+          sh: screen.height
+        });
+        if (samples.length > 60) samples.shift();
+      }
+      function fix(stage) {
+        var vv = window.visualViewport;
+        if (!vv || !meta) return;
+        if (vv.scale <= 1.01) return;
+        snap(stage + ':before');
+        meta.setAttribute('content', alt);
+        void document.documentElement.offsetWidth;
+        meta.setAttribute('content', base);
+        window.scrollTo(0, 0);
+        snap(stage + ':after');
+      }
+      snap('head');
+      fix('head');
+      ['gesturestart', 'gesturechange', 'gestureend', 'dblclick'].forEach(function (name) {
+        document.addEventListener(name, function (e) { e.preventDefault(); }, { passive: false });
+      });
+      document.addEventListener('touchmove', function (e) {
+        if (e.touches && e.touches.length > 1) e.preventDefault();
+      }, { passive: false });
+      document.addEventListener('DOMContentLoaded', function () {
+        fix('dcl');
+        requestAnimationFrame(function () {
+          fix('raf1');
+          requestAnimationFrame(function () { fix('raf2'); });
+        });
+        setTimeout(function () { fix('300ms'); snap('300ms-end'); }, 300);
+        setTimeout(function () { fix('1000ms'); snap('1000ms-end'); }, 1000);
+      });
+      window.addEventListener('load', function () { fix('load'); setTimeout(function () { snap('load+150'); }, 150); });
+      window.addEventListener('pageshow', function () { fix('pageshow'); });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', function () { fix('vv-resize'); });
+      }
+    })();
+  </script>
   <meta name="theme-color" content="#07080b">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,7 +70,7 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icon.svg">
-  <link rel="stylesheet" href="/static/style.css?v=18">
+  <link rel="stylesheet" href="/static/style.css?v=24">
   <title>pocketpad</title>
 </head>
 <body>
@@ -98,38 +156,16 @@
           autocapitalize="sentences" autocomplete="off" autocorrect="on"
           spellcheck="false" enterkeyhint="enter"></textarea>
         <div id="attach-preview" class="attach-preview hidden" aria-label="已贴到电脑的附件"></div>
-        <div id="attach-tray" class="attach-tray hidden" aria-label="添加图片或文件">
-          <div class="attach-tray-head">
-            <span class="label">添加图片或文件</span>
-            <button id="attach-tray-close" class="link-btn show" type="button">
-              <span>返回键盘</span>
-            </button>
-          </div>
-          <div class="attach-tray-list">
-            <button id="tray-photo-file" class="tray-item" type="button">
-              <span class="tray-icon" aria-hidden="true">🖼</span>
-              <span class="tray-text"><b>照片与文件</b><small>系统相册 / 文件</small></span>
-            </button>
-            <button id="tray-camera" class="tray-item" type="button">
-              <span class="tray-icon" aria-hidden="true">📷</span>
-              <span class="tray-text"><b>拍照或录像</b><small>直接打开相机</small></span>
-            </button>
-            <button id="tray-paste" class="tray-item" type="button">
-              <span class="tray-icon" aria-hidden="true">📋</span>
-              <span class="tray-text"><b>粘贴图片</b><small>读取剪贴板图片</small></span>
-            </button>
-          </div>
-          <div id="attach-note" class="attach-note" role="status"></div>
-        </div>
+        <div id="attach-note" class="attach-note" role="status"></div>
         <div class="btn-row">
-          <button id="btn-file" class="btn ghost file" type="button" aria-label="发送图片或文件">
+          <button id="btn-file" class="btn ghost file" type="button" aria-label="添加附件（图片或文件）">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M20.5 11.5 12 20a5 5 0 0 1-7.1-7.1l8.8-8.8a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-            <span id="file-label">文件</span>
+            <span id="file-label">附件</span>
           </button>
-          <button id="btn-clear" class="btn ghost">
-            <span>清空</span>
+          <button id="btn-clear" class="btn ghost" aria-label="清空文字（不清除图片和文件）">
+            <span>清空文字</span>
           </button>
           <button id="btn-send" class="btn send">
             <span id="send-label">发送</span>
@@ -137,7 +173,6 @@
           </button>
         </div>
         <input id="file-input" class="file-hidden" type="file" multiple>
-        <input id="camera-input" class="file-hidden" type="file" accept="image/*,video/*" capture="environment">
       </section>
 
       <button id="btn-input" class="fab input-fab" aria-label="文字输入">
@@ -268,6 +303,10 @@
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=18"></script>
+  <div id="image-viewer" class="image-viewer hidden" role="dialog" aria-modal="true" aria-label="图片预览">
+    <img id="image-viewer-img" alt="">
+    <button id="image-viewer-close" class="image-viewer-close" type="button">关闭</button>
+  </div>
+  <script src="/static/app.js?v=38"></script>
 </body>
 </html>

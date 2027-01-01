@@ -32,6 +32,9 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: manipulation;
 }
 
 body {
@@ -550,7 +553,8 @@ html.ios-browser.keyboard-open #input-panel:not(.hidden) ~ .shortcut-bar {
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 8px 10px;
-  font-size: 14px;
+  /* iOS Safari auto-zooms any focused text input below 16px. */
+  font-size: 16px;
   font-family: inherit;
   outline: none;
   -webkit-user-select: text;
@@ -917,10 +921,10 @@ textarea:focus {
   border-color: var(--line);
 }
 .btn.ghost.file {
-  flex: 0 0 104px;
+  flex: 0 0 124px;
   padding: 0 6px;
   gap: 4px;
-  font-size: 14px;
+  font-size: 13.5px;
   white-space: nowrap;
 }
 .btn.ghost.file svg { width: 18px; height: 18px; flex: none; opacity: .85; }
@@ -990,62 +994,26 @@ textarea:focus {
   font-size: 10px;
   color: var(--muted);
 }
-.attach-tray {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: rgba(6, 7, 11, .56);
-}
-.attach-tray.hidden { display: none; }
-.attach-tray-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.attach-tray-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
-}
-.tray-item {
-  min-height: 64px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 8px 4px;
+.attach-clear-btn {
+  flex: 0 0 54px;
+  width: 54px;
+  height: 58px;
+  align-self: flex-start;
   border-radius: 12px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, .035);
-  color: var(--text);
+  border: 1px dashed var(--line-strong);
+  background: rgba(255, 255, 255, .02);
+  color: var(--muted);
   font-family: inherit;
-  text-align: center;
-}
-.tray-item:active { background: rgba(124, 140, 255, .12); }
-.tray-icon {
-  width: 28px;
-  height: 28px;
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 9px;
-  background: rgba(124, 140, 255, .12);
-  font-size: 16px;
+  padding: 0 2px;
 }
-.tray-text {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  line-height: 1.2;
-}
-.tray-text b { font-size: 12.5px; font-weight: 550; }
-.tray-text small { display: none; }
+.attach-clear-btn:active { background: rgba(255, 255, 255, .07); }
 .attach-note {
   font-size: 11.5px;
   line-height: 1.4;
@@ -1234,3 +1202,75 @@ html.ios-browser.keyboard-open .voice-card {
   max-height: calc(var(--vv-height, 100dvh) - 64px);
   overflow-y: auto;
 }
+
+.image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(48px + env(safe-area-inset-top)) 12px calc(24px + env(safe-area-inset-bottom));
+  background: rgba(3, 4, 8, .94);
+  touch-action: none;
+}
+.image-viewer img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, .9);
+}
+.image-viewer-close {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  min-width: 64px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(20, 22, 32, .88);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.attach-chip.pending img,
+.attach-chip.pending .attach-file-icon { filter: brightness(.42); }
+.attach-spinner {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .24);
+  border-top-color: #dfe3ff;
+  animation: attachSpin .8s linear infinite;
+  pointer-events: none;
+}
+@keyframes attachSpin { to { transform: rotate(360deg); } }
+
+.attach-add-btn {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 58px;
+  align-self: flex-start;
+  border-radius: 12px;
+  border: 1px solid rgba(124, 140, 255, .45);
+  background: rgba(124, 140, 255, .12);
+  color: #dfe3ff;
+  font-family: inherit;
+  font-size: 24px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+.attach-add-btn:active { background: rgba(124, 140, 255, .22); }

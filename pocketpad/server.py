@@ -476,6 +476,23 @@ async def websocket(request: web.Request) -> web.StreamResponse:
                 request.app["live_clients"].add(ws)
                 request.app["last_live_state"] = None
                 continue
+            if kind == "clear_attachments":
+                result = await loop.run_in_executor(
+                    pool, controller.clear_live_attachments
+                )
+                request.app["debug_events"].append({
+                    "t": round(time.time() % 10000, 2),
+                    "kind": "clear_attachments",
+                    "ok": bool(result.get("ok")),
+                    "cleared": bool(result.get("cleared")),
+                })
+                if not ws.closed:
+                    await ws.send_json({
+                        "type": "clear_attachments_result",
+                        "reply": data.get("id"),
+                        **result,
+                    })
+                continue
             if kind == "live_end":
                 request.app["live_clients"].discard(ws)
             if kind in ("click", "gesture", "zoom", "debug", "key", "paste"):

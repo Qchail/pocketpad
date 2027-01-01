@@ -1780,6 +1780,144 @@ class InputController:
     def live_end(self) -> None:
         self._live_text = None
 
+    @staticmethod
+    def _attachment_remove_buttons(focused) -> list:
+        """Find per-attachment remove buttons in Electron editors (e.g. Orca).
+
+        Orca keeps uploaded attachments as separate chips above the editor.
+        ``cmd+a`` + ``delete`` only clears the inline ``图片 #1`` placeholder
+        and leaves the uploaded chip behind.  These chips expose an
+        ``AXButton`` titled ``移除附件`` near the focused input.
+        """
+        if focused is None:
+            return []
+        try:
+            from .focus_watch import _attr, element_frame
+
+            element = focused[1]
+            root = element
+            for _ in range(6):
+                parent = _attr(root, "AXParent")
+                if parent is None:
+                    break
+                root = parent
+            field_frame = element_frame(element)
+
+            def near_field(button) -> bool:
+                if field_frame is None:
+                    return True
+                frame = element_frame(button)
+                if frame is None:
+                    return False
+                fx, fy, fw, fh = field_frame
+                x, y, w, h = frame
+                return (
+                    fx - 80 <= x <= fx + fw + 80
+                    and fy - 360 <= y <= fy + fh + 120
+                )
+
+            found = []
+
+            def walk(node, depth=0) -> None:
+                if depth > 10 or len(found) >= 64:
+                    return
+                role = _attr(node, "AXRole")
+                title = _attr(node, "AXTitle") or ""
+                desc = _attr(node, "AXDescription") or ""
+                if role == "AXButton" and any(
+                    token in title or token in desc
+                    for token in ("移除附件", "删除附件", "Remove attachment")
+                ) and near_field(node):
+                    found.append(node)
+                    return
+                for child in (_attr(node, "AXChildren") or [])[:160]:
+                    walk(child, depth + 1)
+
+            walk(root)
+            found.sort(key=lambda e: (element_frame(e) or (0.0, 0.0, 0.0, 0.0))[0])
+            return found
+        except Exception:
+            return []
+
+    def clear_live_attachments(self) -> dict:
+        """Delete attachments in the focused Mac field while keeping typed text.
+
+        The phone uses this when the user taps 清除 on the attachment preview
+        strip.  We remove Electron attachment chips through their AX buttons
+        as well as clearing inline placeholder tokens in plain rich editors,
+        then restore any typed text that followed the attachments.
+        """
+        focused = self._live_focus()
+        if focused is None:
+            return {
+                "ok": False,
+                "error": "电脑当前没有聚焦的可编辑输入框，未清除电脑上的附件",
+            }
+        raw = self._live_value(focused[1])
+        if not isinstance(raw, str):
+            return {"ok": False, "error": "无法读取电脑输入框内容"}
+        had_token = self._live_has_attachment(raw)
+        removed_buttons = 0
+        press_failed = False
+        for _ in range(32):
+            buttons = self._attachment_remove_buttons(focused)
+            if not buttons:
+                break
+            err = AX.AXUIElementPerformAction(buttons[0], "AXPress")
+            if err != 0:
+                log.warning("attachment remove button press failed: %s", err)
+                press_failed = True
+                break
+            removed_buttons += 1
+            time.sleep(0.16)
+        if press_failed:
+            return {"ok": False, "error": "电脑上的附件没有清掉，请再试一次"}
+        if not had_token and removed_buttons == 0:
+            state = self._read_live_state(focused)
+            if state is not None:
+                self._live_text = state[0]
+            return {"ok": True, "cleared": False}
+        _, suffix = self._split_live_value(raw)
+        self.key("cmd+a")
+        time.sleep(0.06)
+        self.key("delete")
+        time.sleep(0.18)
+        if suffix:
+            self._live_paste(suffix, select_all=False)
+            time.sleep(0.15)
+        after_raw = self._live_value(focused[1])
+        leftover_buttons = self._attachment_remove_buttons(focused)
+        if (
+            not isinstance(after_raw, str)
+            or self._live_has_attachment(after_raw)
+            or leftover_buttons
+        ):
+            log.warning(
+                "clear live attachments failed: before=%r after=%r buttons=%d",
+                raw[:160],
+                after_raw[:160] if isinstance(after_raw, str) else after_raw,
+                len(leftover_buttons),
+            )
+            return {"ok": False, "error": "电脑上的附件没有清掉，请再试一次"}
+        state = self._read_live_state(focused)
+        if state is not None:
+            text, sel_start, sel_end = state
+            self._live_text = text
+        else:
+            text, sel_start, sel_end = suffix, len(suffix), len(suffix)
+            self._live_text = None
+        log.info(
+            "live attachments cleared: suffix_len=%d buttons=%d",
+            len(suffix), removed_buttons,
+        )
+        return {
+            "ok": True,
+            "cleared": True,
+            "text": text,
+            "selStart": sel_start,
+            "selEnd": sel_end,
+        }
+
     # --------------------------------------------------------------- gestures
     # Three-finger swipe directions -> default macOS shortcuts.
     # Fingers moving left = go to next space (Space on the right) = Ctrl+Right.
