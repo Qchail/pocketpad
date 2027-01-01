@@ -74,7 +74,6 @@
     { id: 'paste', label: '粘贴', combo: 'cmd+v', double: false },
     { id: 'cut', label: '剪切', combo: 'cmd+x', double: false },
     { id: 'selectall', label: '全选', combo: 'cmd+a', double: false },
-    { id: 'undo', label: '撤销', combo: 'cmd+z', double: false },
   ];
   const DEFAULTS = {
     touchSens: 4.0,
@@ -114,7 +113,19 @@
     if (legacyPlaceholders) {
       settings.shortcuts = DEFAULT_SHORTCUTS.map((item) => ({ ...item }));
       shortcutsMigrated = true;
+    } else {
+      // Earlier preset set included undo; drop it for users who still have the
+      // untouched preset while keeping any shortcut they customised themselves.
+      const before = settings.shortcuts.length;
+      settings.shortcuts = settings.shortcuts.filter(
+        (sc) => !(sc.id === 'undo' && sc.label === '撤销' && sc.combo === 'cmd+z' && !sc.double)
+      );
+      if (settings.shortcuts.length !== before) shortcutsMigrated = true;
     }
+  }
+  if (settings.shortcuts.length === 0) {
+    settings.shortcuts = DEFAULT_SHORTCUTS.map((item) => ({ ...item }));
+    shortcutsMigrated = true;
   }
   const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   if (shortcutsMigrated) saveSettings();
