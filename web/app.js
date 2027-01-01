@@ -843,17 +843,17 @@
       mode = 'two';
       const c = centroid();
       const sp0 = spread();
-      const starts = new Map();
-      for (const [id, pt] of pointers) starts.set(id, { x: pt.x, y: pt.y });
       twoState = {
         startTime: now,
         startX: c.x, startY: c.y,
         startSpread: sp0,
-        starts,
         lastX: c.x, lastY: c.y, lastT: now,
-        moved: 0, zoomAcc: 0, zoomDir: 0,
+        zoomAcc: 0, zoomDir: 0,
         lastSpread: sp0,
         gesture: null, // locked per gesture: 'scroll' | 'zoom'
+        tracker: window.PocketPadGestures
+          ? window.PocketPadGestures.createTwoFinger([...pointers.values()], now)
+          : null,
         vx: 0, vy: 0,
       };
     } else {
@@ -917,53 +917,22 @@
       const ddx = c.x - twoState.lastX;
       const ddy = c.y - twoState.lastY;
       const dt = Math.max(now - twoState.lastT, 4);
-      const moved = Math.hypot(ddx, ddy);
-      twoState.moved = Math.max(twoState.moved, 0) + moved;
 
       const inv = settings.scrollInvert ? -1 : 1;
       const sens = Number(settings.scrollSens) || 1;
       const sp = spread();
 
-      // Classify once per two-finger gesture. Scrolling moves both fingers
-      // in the same direction; pinching moves them in opposite directions.
-      // Locking the mode prevents vertical scrolling from ever flipping zoom.
-      if (!twoState.gesture) {
-        const disp = [];
-        for (const [id, pt] of pointers) {
-          const st = twoState.starts.get(id);
-          if (st) disp.push([pt.x - st.x, pt.y - st.y]);
-        }
-        let n1 = 0, n2 = 0, n1n2 = 0, sameDir = false, opposite = false;
-        if (disp.length === 2) {
-          const [ax, ay] = disp[0];
-          const [bx, by] = disp[1];
-          n1 = Math.hypot(ax, ay);
-          n2 = Math.hypot(bx, by);
-          n1n2 = n1 * n2;
-          if (n1 >= 3 && n2 >= 3 && n1n2 > 0) {
-            const cos = (ax * bx + ay * by) / n1n2;
-            sameDir = cos > 0;
-            opposite = cos < -0.35;
-          }
-        }
-        const centerTravel = Math.hypot(
-          c.x - twoState.startX, c.y - twoState.startY
+      // Classify from a short motion window and lock the mode for the rest
+      // of the gesture. This keeps an asynchronous finger start during a
+      // scroll from looking like a pinch, and vice versa.
+      let justLocked = false;
+      if (!twoState.gesture && twoState.tracker) {
+        const g = window.PocketPadGestures.updateTwoFinger(
+          twoState.tracker, [...pointers.values()], now
         );
-        const spreadAbs = Math.abs(sp - twoState.startSpread);
-        const elapsed = now - twoState.startTime;
-        if (spreadAbs >= 10 && opposite && spreadAbs >= centerTravel * 0.9) {
-          // Keep lastSpread at the gesture start so the first pinch motion is
-          // applied smoothly rather than discarded during classification.
-          twoState.gesture = 'zoom';
-        } else if (centerTravel >= 8 && sameDir && centerTravel >= spreadAbs * 0.6) {
-          twoState.gesture = 'scroll';
-        } else if (centerTravel >= 14 && n1 >= 3 && n2 >= 3 && !opposite) {
-          twoState.gesture = 'scroll';
-        } else if (
-          spreadAbs >= 22 && !sameDir && spreadAbs >= centerTravel * 1.5 && elapsed >= 60
-        ) {
-          twoState.gesture = 'zoom';
-          twoState.lastSpread = sp;
+        if (g) {
+          twoState.gesture = g;
+          justLocked = true;
         }
       }
 
@@ -990,14 +959,23 @@
           twoState.zoomDir = 0;
           twoState.zoomAcc = 0;
         }
-      } else if (twoState.gesture === 'scroll' && twoState.moved > 6 && moved > 0) {
-        // Scroll: finger movement moves the content in the same direction.
-        const sx = -ddx * sens * inv;
-        const sy = -ddy * sens * inv;
+      } else if (twoState.gesture === 'scroll' && (justLocked || ddx !== 0 || ddy !== 0)) {
+        // On the locking frame, send the motion accumulated while deciding so
+        // scrolling responds immediately; later frames follow the centroid.
+        const mvX = justLocked ? c.x - twoState.startX : ddx;
+        const mvY = justLocked ? c.y - twoState.startY : ddy;
+        const vdt = justLocked ? Math.max(8, now - twoState.startTime) : dt;
+        const sx = -mvX * sens * inv;
+        const sy = -mvY * sens * inv;
         scrollAccX += sx;
         scrollAccY += sy;
-        twoState.vx = 0.6 * twoState.vx + 0.4 * (sx / dt);
-        twoState.vy = 0.6 * twoState.vy + 0.4 * (sy / dt);
+        if (justLocked) {
+          twoState.vx = sx / vdt;
+          twoState.vy = sy / vdt;
+        } else {
+          twoState.vx = 0.6 * twoState.vx + 0.4 * (sx / vdt);
+          twoState.vy = 0.6 * twoState.vy + 0.4 * (sy / vdt);
+        }
       }
       twoState.lastX = c.x;
       twoState.lastY = c.y;
