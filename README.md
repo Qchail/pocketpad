@@ -23,7 +23,12 @@
 ---
 
 <p align="center">
-  <img src="docs/demo.jpg" width="880" alt="Reclining in an office chair with legs crossed, controlling a Mac by voice from a phone">
+  <img src="docs/before.jpg" width="430" alt="Before: sitting upright at a desk typing on a keyboard and mouse">
+  &nbsp;&nbsp;
+  <img src="docs/after.jpg" width="430" alt="After: reclining in an office chair with legs crossed, controlling a Mac by voice from a phone">
+</p>
+<p align="center">
+  <sub>Before: sitting upright, reaching for keyboard and mouse</sub> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; → &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <sub>After: reclining, controlling your Mac by voice from a phone</sub>
 </p>
 
 **Lean back. Your Mac is in your hand.**

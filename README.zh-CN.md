@@ -23,7 +23,12 @@
 ---
 
 <p align="center">
-  <img src="docs/demo.jpg" width="880" alt="靠在办公椅上翘着二郎腿，用手机语音操控 Mac">
+  <img src="docs/before.jpg" width="430" alt="使用前：坐直在桌前用键盘鼠标打字">
+  &nbsp;&nbsp;
+  <img src="docs/after.jpg" width="430" alt="使用后：靠躺在办公椅上翘着二郎腿，用手机语音操控 Mac">
+</p>
+<p align="center">
+  <sub>之前：坐直、伸手够键鼠</sub> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; → &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <sub>之后：靠躺、手机语音操控</sub>
 </p>
 
 **靠回椅背，Mac 就在手里。**
