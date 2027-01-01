@@ -200,6 +200,31 @@ class _AccessibilityZoom:
         return None
 
     @classmethod
+    def clamp_to_displays(cls, x: float, y: float) -> tuple[float, float]:
+        """Clamp a point to the nearest active display rectangle."""
+        try:
+            err, ids, _count = Quartz.CGGetActiveDisplayList(16, None, None)
+            if err or not ids:
+                return x, y
+            best = None
+            for did in ids:
+                b = Quartz.CGDisplayBounds(did)
+                bx, by = float(b.origin.x), float(b.origin.y)
+                bw, bh = float(b.size.width), float(b.size.height)
+                if bx <= x <= bx + bw - 1.0 and by <= y <= by + bh - 1.0:
+                    return x, y
+                cx = min(max(x, bx), bx + bw - 1.0)
+                cy = min(max(y, by), by + bh - 1.0)
+                d = (cx - x) ** 2 + (cy - y) ** 2
+                if best is None or d < best[0]:
+                    best = (d, cx, cy)
+            if best is not None:
+                return best[1], best[2]
+        except Exception:
+            pass
+        return x, y
+
+    @classmethod
     def parameters(cls, did: int) -> tuple[float, float, float] | None:
         if not cls._init():
             return None
@@ -748,6 +773,11 @@ class InputController:
         dy: int = 0,
     ) -> None:
         ev = Quartz.CGEventCreateMouseEvent(None, etype, (x, y), button)
+        # Phone pointer events must be modifier-neutral.  CGEventCreateMouseEvent
+        # inherits the current global flags, so a stray Shift/Cmd/Alt (physical
+        # key stuck, another app, or an interrupted shortcut) would turn a drag
+        # into Shift-drag (e.g. HapiGo's rectangle tool constrains to a square).
+        Quartz.CGEventSetFlags(ev, 0)
         if etype in _CLICK_DOWN or etype in _CLICK_UP:
             Quartz.CGEventSetIntegerValueField(
                 ev, Quartz.kCGMouseEventClickState, clicks
@@ -824,14 +854,14 @@ class InputController:
         """
         display = _AccessibilityZoom.display_at(x, y)
         if display is None:
-            return x + ix, y + iy, False
+            return (*_AccessibilityZoom.clamp_to_displays(x + ix, y + iy), False)
         did, bx, by, bw, bh = display
         params = _AccessibilityZoom.parameters(did)
         if params is None:
-            return x + ix, y + iy, False
+            return (*_AccessibilityZoom.clamp_to_displays(x + ix, y + iy), False)
         ox, oy, factor = params
         if factor <= 1.001:
-            return x + ix, y + iy, False
+            return (*_AccessibilityZoom.clamp_to_displays(x + ix, y + iy), False)
 
         half_w = bw / (2.0 * factor)
         half_h = bh / (2.0 * factor)
@@ -977,6 +1007,7 @@ class InputController:
                 self._post_mouse(
                     Quartz.kCGEventRightMouseUp, Quartz.kCGMouseButtonRight, x, y
                 )
+            self._clear_modifiers()
 
     # ----------------------------------------------------------------- scroll
     def scroll(self, dy: float, dx: float = 0.0) -> None:
@@ -995,6 +1026,7 @@ class InputController:
                 ev = Quartz.CGEventCreateScrollWheelEvent(
                     None, Quartz.kCGScrollEventUnitPixel, 1, v
                 )
+            Quartz.CGEventSetFlags(ev, 0)
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
 
     def zoom(self, dy: float) -> None:
