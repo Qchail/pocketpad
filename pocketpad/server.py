@@ -40,7 +40,10 @@ MAX_TEXT = 20000
 async def _static_no_cache(request: web.Request, handler):
     resp = await handler(request)
     if request.path.startswith("/static/"):
-        resp.headers["Cache-Control"] = "no-cache"
+        # Phones (especially standalone PWAs) can hold onto cached JS/CSS
+        # aggressively; force a fresh copy so frontend fixes show up immediately.
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        resp.headers["Pragma"] = "no-cache"
     return resp
 
 
