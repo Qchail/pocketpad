@@ -70,8 +70,8 @@
   // ---------------------------------------------------------------- settings
   const MAX_SHORTCUTS = 8;
   const DEFAULT_SHORTCUTS = [
-    { id: 's1', label: '快捷键一', combo: '', double: false },
-    { id: 's2', label: '快捷键二', combo: '', double: false },
+    { id: 's1', label: '快捷键1', combo: '', double: false },
+    { id: 's2', label: '快捷键2', combo: '', double: false },
   ];
   const DEFAULTS = {
     touchSens: 4.0,
@@ -87,10 +87,12 @@
     Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
   } catch (_) {}
   function normalizeShortcut(sc, i) {
+    const legacyLabels = { '快捷键一': '快捷键1', '快捷键二': '快捷键2', '快捷键三': '快捷键3', '快捷键四': '快捷键4', '快捷键五': '快捷键5', '快捷键六': '快捷键6', '快捷键七': '快捷键7', '快捷键八': '快捷键8' };
+    let label = typeof sc?.label === 'string' && sc.label.trim() ? sc.label.trim() : `快捷键${i + 1}`;
+    if (legacyLabels[label]) label = legacyLabels[label];
     return {
       id: typeof sc?.id === 'string' && sc.id ? sc.id : `s${i + 1}`,
-      label: (typeof sc?.label === 'string' && sc.label.trim()
-        ? sc.label.trim() : `快捷键${i + 1}`).slice(0, 12),
+      label: label.slice(0, 12),
       combo: typeof sc?.combo === 'string' ? sc.combo : '',
       double: !!sc?.double,
     };
@@ -1622,10 +1624,9 @@
   $('btn-add-shortcut').addEventListener('click', () => {
     if (settings.shortcuts.length >= MAX_SHORTCUTS) return;
     const num = settings.shortcuts.length + 1;
-    const names = '一二三四五六七八';
     const sc = {
       id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
-      label: `快捷键${names[num - 1] || num}`,
+      label: `快捷键${num}`,
       combo: '',
       double: false,
     };

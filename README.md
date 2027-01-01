@@ -41,7 +41,7 @@ pocketpad turns your whole phone screen into a Mac trackpad and voice keyboard. 
 - **Talk instead of type.** Tap **⌨ 输入**, dictate with your system keyboard, and hit **发送** — the text is pasted straight into whatever field is focused on your Mac and submitted with Enter.
 - **Readable from farther away.** Reclining puts your eyes farther from the screen, so pinch with two fingers to zoom into the page.
 - **Every gesture, intact.** Tap to click, long-press to right-click, double-tap-and-hold to drag; two-finger swipe to scroll and pinch to zoom; three fingers left/right for Spaces, up/down for Mission Control, pinch for Launchpad; shake the trackpad to magnify and center the pointer.
-- **On-screen shortcut keys.** Keep buttons like **快捷键一 / 快捷键二** at the bottom of the phone screen; one tap sends the configured key combo or double-press to your Mac. Customize the label, modifiers, key, and double-press from **设置 → 屏幕快捷键**, or long-press a button to edit it.
+- **On-screen shortcut keys.** Keep buttons like **快捷键1 / 快捷键2** at the bottom of the phone screen; one tap sends the configured key combo or double-press to your Mac. Customize the label, modifiers, key, and double-press from **设置 → 屏幕快捷键**, or long-press a button to edit it.
 
 
 ## Why pocketpad
