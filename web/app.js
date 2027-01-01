@@ -182,6 +182,7 @@
       setConnected(true);
       $('pair-warning').classList.add('hidden');
       send({ type: 'ping', t: Date.now() });
+      if (!inputPanel.classList.contains('hidden')) requestLivePull();
     };
     sock.onclose = () => {
       if (sock !== ws) return;
@@ -201,6 +202,7 @@
       try {
         const m = JSON.parse(e.data);
         if (m.type === 'pong') lastPong = Date.now();
+        if (m.type === 'live_state') handleLiveState(m);
         // Release state is maintained locally; server releases on disconnect.
         if (m.type === 'focus_input' && settings.autoOpenInput) {
           if (inputPanel.classList.contains('hidden')) {
@@ -1176,24 +1178,94 @@
   const inputPanel = $('input-panel');
   let liveSyncTimer = 0;
   let composingDraft = false;
+  let suppressLiveSelection = false;
+  let liveReady = false;
+  let liveWatching = false;
+  let livePullSeq = 0;
+  let livePullDraft = '';
+  let lastLocalLiveAt = 0;
 
+  function liveSelection() {
+    const len = draft.value.length;
+    let start = typeof draft.selectionStart === 'number' ? draft.selectionStart : len;
+    let end = typeof draft.selectionEnd === 'number' ? draft.selectionEnd : start;
+    start = Math.max(0, Math.min(start, len));
+    end = Math.max(0, Math.min(end, len));
+    if (start > end) [start, end] = [end, start];
+    return { selStart: start, selEnd: end };
+  }
+  function sendLiveText() {
+    lastLocalLiveAt = Date.now();
+    send({ type: 'live_text', text: draft.value, ...liveSelection() });
+  }
+  function startLiveWatch() {
+    if (liveWatching) return;
+    liveWatching = true;
+    send({ type: 'live_watch' });
+  }
+  function requestLivePull() {
+    if (!token) return;
+    liveReady = false;
+    liveWatching = true;
+    livePullDraft = draft.value;
+    const id = ++livePullSeq;
+    send({ type: 'live_pull', id });
+  }
   function queueLiveText(delay = 70) {
+    lastLocalLiveAt = Date.now();
+    if (!liveReady) return;
     clearTimeout(liveSyncTimer);
     liveSyncTimer = setTimeout(() => {
       liveSyncTimer = 0;
-      send({ type: 'live_text', text: draft.value });
+      sendLiveText();
     }, delay);
   }
   function flushLiveText() {
     if (!liveSyncTimer) return;
     clearTimeout(liveSyncTimer);
     liveSyncTimer = 0;
-    send({ type: 'live_text', text: draft.value });
+    sendLiveText();
   }
   function endLiveText() {
+    liveWatching = false;
     clearTimeout(liveSyncTimer);
     liveSyncTimer = 0;
     send({ type: 'live_end' });
+  }
+  function applyLiveState(text, selStart, selEnd) {
+    const value = typeof text === 'string' ? text : '';
+    const len = value.length;
+    let s = Number.isFinite(Number(selStart)) ? Math.trunc(Number(selStart)) : len;
+    let e = Number.isFinite(Number(selEnd)) ? Math.trunc(Number(selEnd)) : s;
+    s = Math.max(0, Math.min(s, len));
+    e = Math.max(0, Math.min(e, len));
+    if (s > e) [s, e] = [e, s];
+    const sameText = draft.value === value;
+    if (sameText && draft.selectionStart === s && draft.selectionEnd === e) return;
+    suppressLiveSelection = true;
+    clearTimeout(liveSyncTimer);
+    liveSyncTimer = 0;
+    if (!sameText) draft.value = value;
+    try { draft.setSelectionRange(s, e); } catch (_) {}
+    setTimeout(() => { suppressLiveSelection = false; }, 80);
+  }
+  function handleLiveState(m) {
+    if (m.reply !== undefined) {
+      if (m.reply !== livePullSeq) return;
+      liveReady = true;
+      if (closingPanel || inputPanel.classList.contains('hidden')) return;
+      if (m.ok) {
+        const userChanged = draft.value !== livePullDraft;
+        if (!userChanged) applyLiveState(m.text, m.selStart, m.selEnd);
+        else sendLiveText();
+      }
+      return;
+    }
+    if (!m.push || !m.ok) return;
+    if (!liveReady || composingDraft || closingPanel) return;
+    if (inputPanel.classList.contains('hidden')) return;
+    if (Date.now() - lastLocalLiveAt < 450) return;
+    applyLiveState(m.text, m.selStart, m.selEnd);
   }
 
   function syncPanelHeight() {
@@ -1207,9 +1279,11 @@
     clearTimeout(panelHideTimer);
     if (panelAnim) { panelAnim.cancel(); panelAnim = null; }
     closingPanel = false;
+    const wasHidden = inputPanel.classList.contains('hidden');
     inputPanel.classList.remove('hidden', 'closing');
     syncPanelHeight();
     keepAwake();
+    if (wasHidden) requestLivePull();
   }
   function finishClosePanel() {
     clearTimeout(panelHideTimer);
@@ -1231,6 +1305,8 @@
   function closeInputPanel(animate = false) {
     if (inputPanel.classList.contains('hidden') || closingPanel) return;
     closingPanel = true;
+    liveReady = false;
+    livePullSeq += 1;
     flushLiveText();
     endLiveText();
     draft.blur();
@@ -1288,6 +1364,7 @@
   });
   draft.addEventListener('input', (e) => {
     if (composingDraft || e.isComposing) return;
+    if (!liveWatching && liveReady) startLiveWatch();
     queueLiveText();
   });
   draft.addEventListener('compositionstart', () => {
@@ -1297,7 +1374,17 @@
   });
   draft.addEventListener('compositionend', () => {
     composingDraft = false;
+    if (!liveWatching && liveReady) startLiveWatch();
     queueLiveText(0);
+  });
+  draft.addEventListener('select', () => {
+    if (composingDraft || suppressLiveSelection) return;
+    queueLiveText(50);
+  });
+  document.addEventListener('selectionchange', () => {
+    if (composingDraft || suppressLiveSelection) return;
+    if (document.activeElement !== draft) return;
+    queueLiveText(50);
   });
   draft.addEventListener('focusout', (e) => {
     if (closingPanel) return;
@@ -1348,18 +1435,24 @@
     }
     clearTimeout(liveSyncTimer);
     liveSyncTimer = 0;
-    send({ type: 'live_commit', text, enter: settings.enterAfterSend });
+    lastLocalLiveAt = Date.now();
+    send({ type: 'live_commit', text, enter: settings.enterAfterSend, ...liveSelection() });
+    endLiveText();
+    suppressLiveSelection = true;
     draft.value = '';
     flashEl($('btn-send'));
     focusDraft();
+    setTimeout(() => { suppressLiveSelection = false; }, 300);
   });
 
   $('btn-clear').addEventListener('click', () => {
-    draft.value = '';
     clearTimeout(liveSyncTimer);
     liveSyncTimer = 0;
-    send({ type: 'live_text', text: '' });
+    suppressLiveSelection = true;
+    draft.value = '';
+    send({ type: 'live_text', text: '', selStart: 0, selEnd: 0 });
     focusDraft();
+    setTimeout(() => { suppressLiveSelection = false; }, 300);
   });
 
   // ----------------------------------------------------------------- settings

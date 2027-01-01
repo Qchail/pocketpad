@@ -38,7 +38,7 @@ Coding, writing docs, editing a spreadsheet, replying to messages — you don't 
 pocketpad turns your whole phone screen into a Mac trackpad and voice keyboard. Lean back, hold the phone, and your cursor and your words follow your lead.
 
 - **Your posture, unfettered.** No more being tied to the desk and mouse. Leaning back is far more comfortable than sitting straight — recline however you like.
-- **Talk instead of type.** Tap **⌨ 输入** and type or dictate with your system keyboard — text syncs live into the focused Mac field (typing, edits, and deletions all mirror); hit **发送** to finish and optionally submit with Enter.
+- **Talk instead of type.** Tap **⌨ 输入** and type or dictate with your system keyboard — the phone input mirrors the focused Mac field both ways: existing text appears on the phone when you open input, and text plus caret/selection sync live in either direction (typing, edits, deletions, and cursor moves all mirror); hit **发送** to finish and optionally submit with Enter.
 - **Readable from farther away.** Reclining puts your eyes farther from the screen, so pinch with two fingers to zoom into the page.
 - **Every gesture, intact.** Tap to click, long-press to right-click, double-tap-and-hold to drag; for press-then-slide flows like screenshot selection, the bottom-left **Hold / Release** button locks and releases the left mouse button; two-finger swipe to scroll and pinch to zoom; three fingers left/right for Spaces, up/down for Mission Control, pinch for Launchpad; shake the trackpad to magnify and center the pointer.
 - **On-screen shortcut keys.** Keep buttons like **快捷键1 / 快捷键2** at the bottom of the phone screen; one tap sends the configured key combo or double-press to your Mac. Customize the label, modifiers, key, and double-press from **设置 → 屏幕快捷键** with the built-in virtual keyboard (tap modifiers, then a main key; **More** adds F1–F12, symbols, and page keys), or long-press a button to edit it.
@@ -73,7 +73,7 @@ pocketpad turns your whole phone screen into a Mac trackpad and voice keyboard. 
 
 ### Text & voice
 
-- Tap **⌨ 输入**, type or use your system keyboard's mic to dictate (Siri on iPhone, Gboard / other IMEs on Android); text syncs live into the focused Mac field, including edits and deletions. Tap **发送** to finish the input session — optionally followed by Return.
+- Tap **⌨ 输入**, type or use your system keyboard's mic to dictate (Siri on iPhone, Gboard / other IMEs on Android); the phone input opens with the focused Mac field's existing text and stays in two-way sync, including edits, deletions, and caret/selection moves. Tap **发送** to finish the input session — optionally followed by Return.
 - **清空** clears the phone draft and the text already synced into the Mac field.
 - Focus-aware: when a text field gains focus on the Mac, the input panel can pop up automatically (toggle in settings).
 - Phone-side settings: touchpad sensitivity, scroll sensitivity, invert scroll, auto-Enter after send, auto-open input panel.

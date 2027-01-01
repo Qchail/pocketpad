@@ -14,6 +14,7 @@ import unicodedata
 from collections import deque
 from pathlib import Path
 
+import ApplicationServices as AX
 import Quartz
 
 from .paths import is_frozen, resource_path
@@ -1203,14 +1204,40 @@ class InputController:
 
     # ------------------------------------------------------------ live typing
     @staticmethod
-    def _has_editable_focus() -> bool:
+    def _live_focus():
         try:
             from .focus_watch import _frontmost_pid, focused_editable
 
             pid = _frontmost_pid()
-            return pid is not None and focused_editable(pid) is not None
+            return focused_editable(pid) if pid is not None else None
         except Exception:
-            return False
+            return None
+
+    @staticmethod
+    def _has_editable_focus() -> bool:
+        return InputController._live_focus() is not None
+
+    @staticmethod
+    def _apply_live_selection(focused, text: str, sel_start, sel_end) -> None:
+        """Move the focused Mac field's caret/selection using the phone offsets."""
+        if focused is None or sel_start is None or sel_end is None:
+            return
+        try:
+            if isinstance(sel_start, bool) or isinstance(sel_end, bool):
+                return
+            length = len(text.encode("utf-16-le", "surrogatepass")) // 2
+            start = max(0, min(int(sel_start), length))
+            end = max(0, min(int(sel_end), length))
+            if start > end:
+                start, end = end, start
+            value = AX.AXValueCreate(AX.kAXValueCFRangeType, (start, end - start))
+            err = AX.AXUIElementSetAttributeValue(
+                focused[1], AX.kAXSelectedTextRangeAttribute, value
+            )
+            if err != 0:
+                log.debug("AXSelectedTextRange set failed: %s", err)
+        except Exception:
+            log.debug("live selection sync failed", exc_info=True)
 
     def _live_paste(self, text: str, select_all: bool = False) -> None:
         """Paste a live-sync chunk, restoring the clipboard right afterwards."""
@@ -1284,7 +1311,11 @@ class InputController:
                 return False
         return True
 
-    def _apply_live_text(self, text: str) -> None:
+    @staticmethod
+    def _utf16_len(text: str) -> int:
+        return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+    def _apply_live_text(self, text: str, focused=None) -> None:
         old = self._live_text
         if old is None:
             if text:
@@ -1296,30 +1327,105 @@ class InputController:
         if text.startswith(old):
             suffix = text[len(old):]
             if suffix:
+                # Always append at the end of the Mac field; its caret may not
+                # be at the end after syncing the phone selection.
+                if focused is not None:
+                    end = self._utf16_len(old)
+                    self._apply_live_selection(focused, old, end, end)
                 self._live_paste(suffix, select_all=False)
             self._live_text = text
             return
         if old.startswith(text):
             removed = old[len(text):]
             if self._can_backspace(removed):
+                if focused is not None:
+                    end = self._utf16_len(text)
+                    self._apply_live_selection(focused, text, end, end)
                 self._live_backspaces(len(removed))
                 self._live_text = text
                 return
         self._live_replace(text)
         self._live_text = text
 
-    def live_text(self, text: str) -> None:
+    @staticmethod
+    def _read_live_state(focused):
+        """Read (text, selStart, selEnd) from a focused AX editable element."""
+        if focused is None:
+            return None
+        try:
+            from .focus_watch import _attr
+
+            element = focused[1]
+            text = _attr(element, AX.kAXValueAttribute)
+            if not isinstance(text, str):
+                return None
+            length = len(text.encode("utf-16-le", "surrogatepass")) // 2
+            sel_start = length
+            sel_end = length
+            raw = _attr(element, AX.kAXSelectedTextRangeAttribute)
+            if raw is not None:
+                try:
+                    ok, rng = AX.AXValueGetValue(
+                        raw, AX.kAXValueCFRangeType, None
+                    )
+                    if ok and isinstance(rng, (tuple, list)) and len(rng) == 2:
+                        loc = max(0, min(int(rng[0]), length))
+                        sel_len = max(0, int(rng[1]))
+                        sel_start = loc
+                        sel_end = min(length, loc + sel_len)
+                except Exception:
+                    pass
+            return text, sel_start, sel_end
+        except Exception:
+            return None
+
+    def live_pull(self) -> dict:
+        """Initial handshake for an input session: read the Mac field as baseline."""
+        focused = self._live_focus()
+        state = self._read_live_state(focused)
+        if state is None:
+            return {"ok": False}
+        text, sel_start, sel_end = state
+        self._live_text = text
+        return {
+            "ok": True,
+            "text": text,
+            "selStart": sel_start,
+            "selEnd": sel_end,
+        }
+
+    def poll_live_state(self, focused=None) -> dict | None:
+        """Read the Mac field for two-way sync and keep the delta baseline fresh."""
+        state = self._read_live_state(focused)
+        if state is None:
+            return None
+        text, sel_start, sel_end = state
+        self._live_text = text
+        return {
+            "ok": True,
+            "text": text,
+            "selStart": sel_start,
+            "selEnd": sel_end,
+        }
+
+    def live_text(self, text: str, sel_start=None, sel_end=None) -> None:
         if not isinstance(text, str):
             return
-        if not self._has_editable_focus():
+        focused = self._live_focus()
+        if focused is None:
             return
-        self._apply_live_text(text)
+        self._apply_live_text(text, focused)
+        self._apply_live_selection(focused, text, sel_start, sel_end)
 
-    def live_commit(self, text: str, enter: bool = False) -> None:
+    def live_commit(
+        self, text: str, enter: bool = False, sel_start=None, sel_end=None
+    ) -> None:
         if not isinstance(text, str):
             text = ""
-        if self._has_editable_focus():
-            self._apply_live_text(text)
+        focused = self._live_focus()
+        if focused is not None:
+            self._apply_live_text(text, focused)
+            self._apply_live_selection(focused, text, sel_start, sel_end)
             if enter:
                 self.key("return")
         self._live_text = None
@@ -1520,9 +1626,16 @@ class InputController:
             if isinstance(text, str) and text:
                 self.paste(text, bool(msg.get("enter", False)))
         elif kind == "live_text":
-            self.live_text(msg.get("text", ""))
+            self.live_text(
+                msg.get("text", ""), msg.get("selStart"), msg.get("selEnd")
+            )
         elif kind == "live_commit":
-            self.live_commit(msg.get("text", ""), bool(msg.get("enter", False)))
+            self.live_commit(
+                msg.get("text", ""),
+                bool(msg.get("enter", False)),
+                msg.get("selStart"),
+                msg.get("selEnd"),
+            )
         elif kind == "live_end":
             self.live_end()
         elif kind == "release":

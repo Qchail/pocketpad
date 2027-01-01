@@ -60,6 +60,8 @@ def make_app(config: Config, controller: InputController) -> web.Application:
     app["debug_events"] = deque(maxlen=200)
     app["ws_clients"] = set()
     app["focus_suppress_until"] = 0.0
+    app["live_clients"] = set()
+    app["last_live_state"] = None
     app.router.add_get("/ca.pem", ca_cert)
     app.router.add_get("/ca.mobileconfig", ca_mobileconfig)
     app.router.add_get("/ws", websocket)
@@ -93,17 +95,41 @@ async def _focus_watch_loop(app: web.Application) -> None:
     """Notify connected phones when focus enters or leaves a text input."""
     last: tuple[int, object] | None = None
     focus_active = False
+    controller: InputController = app["controller"]
     while True:
         try:
             hit = await asyncio.to_thread(focused_editable)
         except Exception:
             hit = None
+        live_clients = [
+            c for c in list(app.get("live_clients", ())) if not c.closed
+        ]
+        if hit is not None and live_clients:
+            try:
+                state = await asyncio.get_running_loop().run_in_executor(
+                    app["input_pool"], controller.poll_live_state, hit
+                )
+            except Exception:
+                state = None
+            if state:
+                key = (hit[0], state["text"], state["selStart"], state["selEnd"])
+                if key != app.get("last_live_state"):
+                    app["last_live_state"] = key
+                    payload = {"type": "live_state", "push": True, **state}
+                    for client in live_clients:
+                        try:
+                            await asyncio.wait_for(client.send_json(payload), 1.0)
+                        except Exception:
+                            pass
+        elif not live_clients:
+            app["last_live_state"] = None
         # A phone-originated click is evaluated synchronously by /tap.
         # Ignore follow-up focus changes (e.g. an app focusing its chat
         # box after a sidebar click) for a short window.
         suppressed = time.monotonic() < app.get("focus_suppress_until", 0.0)
         if hit is None:
             last = None
+            app["last_live_state"] = None
             if focus_active and not suppressed:
                 focus_active = False
                 clients = [c for c in list(app["ws_clients"]) if not c.closed]
@@ -330,6 +356,21 @@ async def websocket(request: web.Request) -> web.StreamResponse:
             if kind == "ping":
                 await ws.send_json({"type": "pong", "t": data.get("t")})
                 continue
+            if kind == "live_pull":
+                request.app["live_clients"].add(ws)
+                request.app["last_live_state"] = None
+                state = await loop.run_in_executor(pool, controller.live_pull)
+                if not ws.closed:
+                    await ws.send_json(
+                        {"type": "live_state", "reply": data.get("id"), **state}
+                    )
+                continue
+            if kind == "live_watch":
+                request.app["live_clients"].add(ws)
+                request.app["last_live_state"] = None
+                continue
+            if kind == "live_end":
+                request.app["live_clients"].discard(ws)
             if kind in ("click", "gesture", "zoom", "debug", "key", "paste"):
                 # Continuous swipe progress updates would flood the debug ring.
                 if not (kind == "gesture" and data.get("phase") == "changed"):
@@ -346,6 +387,7 @@ async def websocket(request: web.Request) -> web.StreamResponse:
             await loop.run_in_executor(pool, controller.handle, data)
     finally:
         clients.discard(ws)
+        request.app["live_clients"].discard(ws)
         await loop.run_in_executor(pool, controller.release_all)
         log.info("phone disconnected")
     return ws
