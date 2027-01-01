@@ -160,6 +160,7 @@
     sock.onclose = () => {
       if (sock !== ws) return;
       ws = null;
+      setMouseHeld(false, { silent: true });
       setConnected(false);
       failCount += 1;
       if (failCount >= 4) showPairWarning();
@@ -174,6 +175,7 @@
       try {
         const m = JSON.parse(e.data);
         if (m.type === 'pong') lastPong = Date.now();
+        // Release state is maintained locally; server releases on disconnect.
         if (m.type === 'focus_input' && settings.autoOpenInput) {
           if (inputPanel.classList.contains('hidden')) {
             openInputPanel();
@@ -281,6 +283,7 @@
   const pointers = new Map();
   let mode = 'idle'; // idle | single | two | multi | done
   let dragActive = false;
+  let mouseHeld = false;
   let longPressTimer = 0;
   let longPressFired = false;
   let singleStart = null;
@@ -696,6 +699,7 @@
   }, true);
 
   function beginDrag() {
+    if (mouseHeld) return;
     dragActive = true;
     longPressFired = true;
     send({ type: 'down', button: 'left' });
@@ -723,6 +727,7 @@
 
   function rightClick(e) {
     if (dragActive) endDrag();
+    if (mouseHeld) return;
     send({ type: 'click', button: 'right' });
     buzz();
   }
@@ -744,12 +749,13 @@
       longPressFired = false;
       // Second quick tap turns into double-click (if lifted) or tap-drag (if moved).
       const isSecondTap =
+        !mouseHeld &&
         now - lastTap.time < 400 &&
         Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 48;
       tapCount = isSecondTap ? 2 : 1;
       pendingDrag = isSecondTap;
       clearTimeout(longPressTimer);
-      if (!isSecondTap) {
+      if (!isSecondTap && !mouseHeld) {
         longPressTimer = setTimeout(() => {
           if (mode === 'single' && pointers.size === 1 && !longPressFired && !dragActive && singleMoved < 12) {
             longPressFired = true;
@@ -1118,7 +1124,7 @@
       if (dragActive) {
         endDrag();
         lastTap = { time: 0, x: 0, y: 0 };
-      } else if (!longPressFired && singleStart && singleMoved < 18) {
+      } else if (!mouseHeld && !longPressFired && singleStart && singleMoved < 18) {
         if (pendingDrag && tapCount === 2) {
           // second tap lifted without moving → double click
           sendTapClick('left', 2);
@@ -1144,6 +1150,7 @@
   const inputPanel = $('input-panel');
 
   function openInputPanel() {
+    if (mouseHeld) setMouseHeld(false);
     clearTimeout(panelHideTimer);
     if (panelAnim) { panelAnim.cancel(); panelAnim = null; }
     closingPanel = false;
@@ -1452,6 +1459,24 @@
       try { navigator.vibrate(10); } catch (_) {}
     }
   }
+
+  const holdBtn = $('btn-hold');
+  function setMouseHeld(next, opts = {}) {
+    const want = !!next;
+    if (mouseHeld === want) return;
+    mouseHeld = want;
+    if (!opts.silent) send({ type: want ? 'down' : 'up', button: 'left' });
+    holdBtn.classList.toggle('active', want);
+    holdBtn.textContent = want ? '松开' : '按住';
+    holdBtn.setAttribute('aria-pressed', want ? 'true' : 'false');
+    if (want && !opts.silent) {
+      try { navigator.vibrate && navigator.vibrate(8); } catch (_) {}
+    }
+  }
+  holdBtn.addEventListener('click', () => {
+    keepAwake();
+    setMouseHeld(!mouseHeld);
+  });
 
   function openShortcutEditor(id) {
     const sc = settings.shortcuts.find((item) => item.id === id) || settings.shortcuts[0];

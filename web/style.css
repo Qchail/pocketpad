@@ -409,6 +409,30 @@ body.typing .pad-hint { opacity: 0; }
 /* Align with Safari's bottom-right tab button in browser mode. */
 html.ios-browser .settings-fab { right: calc(35px + env(safe-area-inset-right)); }
 
+.hold-fab {
+  position: fixed;
+  left: calc(16px + env(safe-area-inset-left));
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  z-index: 17;
+  height: 50px;
+  min-width: 66px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--text-2);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#input-panel:not(.hidden) ~ .hold-fab { display: none; }
+.hold-fab.active {
+  color: #f8dfa8;
+  border-color: rgba(246, 199, 107, .7);
+  background: linear-gradient(180deg, rgba(73, 54, 23, .94), rgba(43, 33, 15, .94));
+  box-shadow: 0 0 0 3px rgba(246, 199, 107, .14), 0 12px 30px -12px rgba(0, 0, 0, .9);
+}
+
 /* ------------------------------------------------------------ shortcut bar */
 .shortcut-bar {
   position: fixed;
@@ -606,6 +630,12 @@ html.ios-browser .settings-fab { right: calc(35px + env(safe-area-inset-right));
   padding: 8px 14px;
 }
 .sc-add-btn:active { background: rgba(124, 140, 255, .07); }
+.sc-drag-hint {
+  margin: 10px 14px 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
 .sc-delete-hidden { display: none; }
 
 /* ---------------------------------------------------------------- voice panel */

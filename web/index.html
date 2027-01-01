@@ -64,7 +64,7 @@
           </div>
           <p class="pad-hint-title">Touch gestures</p>
           <div class="pad-hint-list">
-            <div class="hint-row"><span class="hint-finger">单指</span><span>移动 · 轻点单击 · 长按右键 · 双击拖动</span></div>
+            <div class="hint-row"><span class="hint-finger">单指</span><span>移动 · 轻点单击 · 长按右键 · 双击拖动<br>拖动也可点左下角「按住」，滑完点「松开」</span></div>
             <div class="hint-row"><span class="hint-finger">双指</span><span>滚动 · 捏合缩放</span></div>
             <div class="hint-row"><span class="hint-finger">三指</span><span>左右切换桌面 · 上下调度中心<br>捏合打开 / 关闭 Launchpad</span></div>
             <div class="hint-row"><span class="hint-finger">晃动</span><span>快速晃动 · 放大指针定位</span></div>
@@ -123,6 +123,8 @@
         </svg>
       </button>
 
+      <button id="btn-hold" class="fab hold-fab" aria-label="按住鼠标左键，再点松开" aria-pressed="false">按住</button>
+
       <div id="shortcut-bar" class="shortcut-bar" aria-label="屏幕快捷键"></div>
     </main>
 
@@ -174,6 +176,7 @@
           <button id="btn-add-shortcut" class="row sc-add-btn" type="button">
             <span>＋ 添加快捷键</span>
           </button>
+          <p class="sc-drag-hint">截图等需要按住拖动的操作：先把光标移到起点 → 触发快捷键 → 点左下角「按住」→ 滑动鼠标 → 点「松开」。</p>
         </div>
       </div>
     </div>
