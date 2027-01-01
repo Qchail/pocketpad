@@ -384,10 +384,13 @@ def _print_banner(
     is_mkcert = cert_info.get("mode") == "mkcert"
     ca_url = f"http://{ips[0]}:{http_port}/ca.mobileconfig" if (is_mkcert and http_port) else None
     if ca_url:
+        ca_pem = ca_url.replace("/ca.mobileconfig", "/ca.pem")
         lines.append("  ① 首次使用：先安装根证书（只需一次）")
-        lines.append("     用 iPhone 相机扫下面的二维码 → 允许下载描述文件 →")
-        lines.append("     设置 → 已下载描述文件（或 通用→VPN与设备管理）安装 pocketpad Root CA →")
-        lines.append("     设置 → 通用 → 关于本机 → 证书信任设置 → 打开 pocketpad Root CA 开关")
+        lines.append("     iPhone：相机扫下面的二维码 → 允许下载描述文件 → 设置→已下载描述文件")
+        lines.append("       （或 通用→VPN与设备管理）安装 pocketpad Root CA →")
+        lines.append("       设置 → 通用 → 关于本机 → 证书信任设置 → 打开 pocketpad Root CA 开关")
+        lines.append(f"     Android：浏览器打开 {ca_pem} 下载，再到")
+        lines.append("       设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书 导入（路径因机型而异）")
         lines.append("")
         try:
             from .qrterm import render_terminal_qr
@@ -501,6 +504,14 @@ class ServerRuntime:
         if self.https_port is not None:
             return f"https://{self.hosts[0]}:{self.https_port}/ca.mobileconfig"
         return None
+
+    @property
+    def ca_pem_url(self) -> str | None:
+        if self.ca_download_url is None:
+            return None
+        if self.http_port is not None:
+            return f"http://{self.hosts[0]}:{self.http_port}/ca.pem"
+        return f"https://{self.hosts[0]}:{self.https_port}/ca.pem"
 
     @property
     def ca_path(self) -> str | None:

@@ -5,12 +5,12 @@
 </p>
 
 <p align="center">
-  <b>把 iPhone 变成 Mac 的全屏触控板和语音键盘。</b><br>
-  不用装 App，不用注册账号，Safari 打开就能用。
+  <b>把手机变成 Mac 的全屏触控板和语音键盘。</b><br>
+  不用装 App，不用注册账号，浏览器打开就能用——iPhone / Android 都行。
 </p>
 
 <p align="center">
-  <a href="#快速开始"><img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20%7C%20iOS-black"></a>
+  <a href="#快速开始"><img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20%7C%20iPhone%20%7C%20Android-black"></a>
   <a href="requirements.txt"><img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
   <a href="https://github.com/Qchail/pocketpad/pulls"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
@@ -24,12 +24,12 @@
 
 **靠回椅背，Mac 就在手里。**
 
-Vibe coding 的时候，你本来不必坐得笔直、伸手去够键盘。
+敲代码、写文档、改表格、回消息的时候，你本来不必坐得笔直、伸手去够键盘。
 
-pocketpad 把整块 iPhone 屏幕变成 Mac 的触控板和语音键盘。往后一靠，手机握在手里，光标和文字就都听你的。
+pocketpad 把整块手机屏幕变成 Mac 的触控板和语音键盘。往后一靠，手机握在手里，光标和文字就都听你的。
 
 - **姿势解放**：不再被桌面和键鼠绑在椅子上。靠着的姿势比坐直舒服得多，想怎么躺怎么靠都行。
-- **张嘴就能打字**：点「⌨ 输入」，用 iOS 键盘听写下想说的话，点「发送」——文字直接粘贴进 Mac 当前输入框并回车。
+- **张嘴就能打字**：点「⌨ 输入」，用系统键盘听写下想说的话，点「发送」——文字直接粘贴进 Mac 当前输入框并回车。
 - **离远了也看得清**：人靠后了、眼睛离屏幕远了，双指一捏就能放大屏幕上的内容。
 - **手势一个不少**：轻点单击、长按右键、双击按住拖拽；双指滑动滚动、捏合缩放；三指左右切桌面、上下唤调度中心、捏合开关 Launchpad；快速晃一晃，指针立刻放大并跳回屏幕中央。
 
@@ -74,7 +74,7 @@ pocketpad 把整块 iPhone 屏幕变成 Mac 的触控板和语音键盘。往后
 
 ## 快速开始
 
-**环境要求：** macOS、Python 3.10+（在 3.15 上测试）、`openssl`（系统自带）或 [mkcert](https://github.com/FiloSottile/mkcert)、同一局域网下的 iPhone，以及给启动终端的**辅助功能**权限。
+**环境要求：** macOS、Python 3.10+（在 3.15 上测试）、`openssl`（系统自带）或 [mkcert](https://github.com/FiloSottile/mkcert)、同一局域网下的手机（iPhone / Android），以及给启动终端的**辅助功能**权限。
 
 ```bash
 git clone https://github.com/Qchail/pocketpad.git
@@ -203,6 +203,7 @@ Safari 询问时允许。双指捏合缩放需要先在 Mac 上开启系统缩�
 | 点击落到奇怪的位置 | 聚焦监听自动弹出了输入面板；或点到了触控板而不是 iOS 键盘按钮。可在设置里关闭自动弹出。 |
 | 文字粘错地方 | 粘贴总是发给 Mac 当前焦点输入框——先点目标输入框（或靠自动弹出聚焦）。 |
 | 双指滚动方向不对 | 在手机设置里调滚动灵敏度 / 反转滚动。 |
+| Android 手机能用吗 | 能，手机端就是普通 PWA。用 Chrome 打开带令牌的 HTTPS 链接；不装 CA 就在证书警告页点「高级 → 继续前往」。要装 CA 就访问 `http://<mac-ip>:47801/ca.pem` 下载，在 设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书 里导入（各家 ROM 路径略有差异）。语音输入用系统键盘的听写（Gboard / 讯飞等）代替 iOS 听写。注意：部分安卓机的三指截屏、边缘返回手势可能和触控板三指手势冲突，目前以 iPhone 为主测机型，Android 属兼容可用。 |
 | 菜单栏 App 日志 | `~/.config/pocketpad/pocketpad.log`（菜单里有打开日志文件夹）。 |
 
 ## 路线图

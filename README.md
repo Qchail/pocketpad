@@ -5,12 +5,12 @@
 </p>
 
 <p align="center">
-  <b>Turn your iPhone into a full-screen MacBook-style trackpad and voice keyboard for your Mac.</b><br>
-  No iOS app. No account. Just Safari.
+  <b>Turn your phone into a full-screen Mac trackpad and voice keyboard.</b><br>
+  No app. No account. Just your browser — iPhone or Android.
 </p>
 
 <p align="center">
-  <a href="#quick-start"><img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20%7C%20iOS-black"></a>
+  <a href="#quick-start"><img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20%7C%20iPhone%20%7C%20Android-black"></a>
   <a href="requirements.txt"><img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
   <a href="https://github.com/Qchail/pocketpad/pulls"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
@@ -24,12 +24,12 @@
 
 **Lean back. Your Mac is in your hand.**
 
-You don't have to sit bolt upright and reach for the keyboard while vibe coding.
+Coding, writing docs, editing a spreadsheet, replying to messages — you don't have to sit bolt upright and reach for the keyboard.
 
-pocketpad turns your whole iPhone screen into a Mac trackpad and voice keyboard. Lean back, hold the phone, and your cursor and your words follow your lead.
+pocketpad turns your whole phone screen into a Mac trackpad and voice keyboard. Lean back, hold the phone, and your cursor and your words follow your lead.
 
 - **Your posture, unfettered.** No more being tied to the desk and mouse. Leaning back is far more comfortable than sitting straight — recline however you like.
-- **Talk instead of type.** Tap **⌨ 输入**, dictate with the iOS keyboard, and hit **发送** — the text is pasted straight into whatever field is focused on your Mac and submitted with Enter.
+- **Talk instead of type.** Tap **⌨ 输入**, dictate with your system keyboard, and hit **发送** — the text is pasted straight into whatever field is focused on your Mac and submitted with Enter.
 - **Readable from farther away.** Reclining puts your eyes farther from the screen, so pinch with two fingers to zoom into the page.
 - **Every gesture, intact.** Tap to click, long-press to right-click, double-tap-and-hold to drag; two-finger swipe to scroll and pinch to zoom; three fingers left/right for Spaces, up/down for Mission Control, pinch for Launchpad; shake the trackpad to magnify and center the pointer.
 
@@ -74,7 +74,7 @@ pocketpad turns your whole iPhone screen into a Mac trackpad and voice keyboard.
 
 ## Quick start
 
-**Requirements:** macOS, Python 3.10+ (tested on 3.15), `openssl` (built in) or [mkcert](https://github.com/FiloSottile/mkcert), an iPhone on the **same LAN**, and Accessibility permission for the terminal you launch from.
+**Requirements:** macOS, Python 3.10+ (tested on 3.15), `openssl` (built in) or [mkcert](https://github.com/FiloSottile/mkcert), a phone (iPhone / Android) on the **same LAN**, and Accessibility permission for the terminal you launch from.
 
 ```bash
 git clone https://github.com/Qchail/pocketpad.git
@@ -203,6 +203,7 @@ Override the directory with the `POCKETPAD_STATE_DIR` environment variable. Phon
 | A click lands somewhere unexpected | The focus watcher popped the input panel; or you tapped the pad instead of an iOS keyboard button. Toggle auto-open in settings. |
 | Text pasted into the wrong field | Pasting goes to whatever is focused on the Mac — tap the target field first (or let auto-open focus it). |
 | Two-finger scroll feels wrong | Tune scroll sensitivity / invert scroll in the phone settings sheet. |
+| Does it work on Android? | Yes — the phone side is just a PWA. Open the tokenized HTTPS link in Chrome; if you skip installing the CA, tap *Advanced → Proceed* on the certificate warning. To install the CA, open `http://<mac-ip>:47801/ca.pem` and import it under Settings → Security → Encryption & credentials → Install a certificate → CA certificate (wording varies by OEM). Voice input uses the system keyboard's dictation (Gboard, etc.). Note: some Android skins reserve three-finger gestures for screenshots or use edge-back gestures that may clash with trackpad gestures; iPhone is the primary tested platform, Android is best-effort. |
 | Menu-bar app logs | `~/.config/pocketpad/pocketpad.log` (menu: open log folder). |
 
 ## Roadmap

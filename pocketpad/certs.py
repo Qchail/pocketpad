@@ -86,11 +86,14 @@ def ensure_cert(config: Config, force: bool = False) -> dict:
     ):
         try:
             meta = json.loads(meta_file.read_text())
-            if set(meta.get("names", [])) >= set(names):
+            cached_mode = meta.get("mode", "selfsigned")
+            if set(meta.get("names", [])) >= set(names) and (
+                cached_mode == "mkcert" or not shutil.which("mkcert")
+            ):
                 return {
                     "cert": config.cert_file,
                     "key": config.key_file,
-                    "mode": meta.get("mode", "selfsigned"),
+                    "mode": cached_mode,
                     "ca": meta.get("ca"),
                 }
         except Exception:

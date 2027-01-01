@@ -207,7 +207,9 @@ class PocketpadController(NSObject):
         self._title_label = None
         self._subtitle_label = None
         self._mode_control = None
+        self._platform_control = None
         self._mode = 0
+        self._platform = 0
         self._permission_button = None
         self._hint_labels = []
         self._feedback_label = None
@@ -242,7 +244,7 @@ class PocketpadController(NSObject):
         self._check_permission_change()
 
     def applicationShouldHandleReopen_hasVisibleWindows_(self, sender, has_visible_windows) -> bool:
-        self.showQR_(None)
+        self.showOpenQR_(None)
         return True
 
     def applicationShouldTerminateAfterLastWindowClosed_(self, sender) -> bool:
@@ -325,9 +327,9 @@ class PocketpadController(NSObject):
                 add_item("pocketpad 正在启动…", enabled=False)
             menu.addItem_(NSMenuItem.separatorItem())
         else:
-            add_item("显示配对二维码…", "showQR:")
             if runtime.ca_download_url:
                 add_item("安装根证书二维码…", "showCAQR:")
+            add_item("显示配对二维码…", "showOpenQR:")
             add_item(
                 "复制手机访问地址",
                 "menuCopyURL:",
@@ -430,8 +432,8 @@ class PocketpadController(NSObject):
             NSMakeRect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT)
         )
 
-        title = NSTextField.labelWithString_("在 iPhone 上打开 pocketpad")
-        title.setFrame_(NSMakeRect(20, 624, WINDOW_WIDTH - 40, 28))
+        title = NSTextField.labelWithString_("在手机上打开 pocketpad")
+        title.setFrame_(NSMakeRect(20, 634, WINDOW_WIDTH - 40, 26))
         title.setFont_(NSFont.boldSystemFontOfSize_(19))
         title.setAlignment_(NSTextAlignmentCenter)
         title.setTextColor_(NSColor.labelColor())
@@ -439,11 +441,11 @@ class PocketpadController(NSObject):
         self._title_label = title
 
         mode_control = NSSegmentedControl.alloc().initWithFrame_(
-            NSMakeRect(70, 590, 300, 28)
+            NSMakeRect(70, 596, 300, 28)
         )
         mode_control.setSegmentCount_(2)
-        mode_control.setLabel_forSegment_("打开 pocketpad", 0)
-        mode_control.setLabel_forSegment_("安装根证书", 1)
+        mode_control.setLabel_forSegment_("安装根证书", 0)
+        mode_control.setLabel_forSegment_("打开 pocketpad", 1)
         mode_control.setWidth_forSegment_(150.0, 0)
         mode_control.setWidth_forSegment_(150.0, 1)
         mode_control.setSelectedSegment_(0)
@@ -455,23 +457,39 @@ class PocketpadController(NSObject):
         self._mode_control = mode_control
 
         subtitle = NSTextField.labelWithString_(
-            "用 iPhone 相机扫描二维码，或复制下方地址到 Safari"
+            "用手机相机扫描二维码，或复制下方地址到浏览器"
         )
-        subtitle.setFrame_(NSMakeRect(20, 564, WINDOW_WIDTH - 40, 20))
+        subtitle.setFrame_(NSMakeRect(20, 572, WINDOW_WIDTH - 40, 18))
         subtitle.setFont_(NSFont.systemFontOfSize_(12))
         subtitle.setAlignment_(NSTextAlignmentCenter)
         subtitle.setTextColor_(NSColor.secondaryLabelColor())
         content.addSubview_(subtitle)
         self._subtitle_label = subtitle
 
+        platform_control = NSSegmentedControl.alloc().initWithFrame_(
+            NSMakeRect(120, 540, 200, 26)
+        )
+        platform_control.setSegmentCount_(2)
+        platform_control.setLabel_forSegment_("iPhone", 0)
+        platform_control.setLabel_forSegment_("Android", 1)
+        platform_control.setWidth_forSegment_(100.0, 0)
+        platform_control.setWidth_forSegment_(100.0, 1)
+        platform_control.setSelectedSegment_(0)
+        platform_control.setTrackingMode_(NSSegmentSwitchTrackingSelectOne)
+        platform_control.setSegmentStyle_(NSSegmentStyleRounded)
+        platform_control.setTarget_(self)
+        platform_control.setAction_("switchPlatform:")
+        content.addSubview_(platform_control)
+        self._platform_control = platform_control
+
         self._qr_view = QRCodeView.alloc().initWithFrame_url_(
-            NSMakeRect(70, 254, 300, 300), ""
+            NSMakeRect(80, 246, 280, 280), ""
         )
         if self._qr_view is not None:
             content.addSubview_(self._qr_view)
 
         self._url_field = NSTextField.alloc().initWithFrame_(
-            NSMakeRect(40, 210, WINDOW_WIDTH - 80, 32)
+            NSMakeRect(40, 206, WINDOW_WIDTH - 80, 24)
         )
         self._url_field.setEditable_(False)
         self._url_field.setSelectable_(True)
@@ -485,7 +503,7 @@ class PocketpadController(NSObject):
         content.addSubview_(self._url_field)
 
         self._feedback_label = NSTextField.labelWithString_("")
-        self._feedback_label.setFrame_(NSMakeRect(40, 184, WINDOW_WIDTH - 80, 16))
+        self._feedback_label.setFrame_(NSMakeRect(40, 180, WINDOW_WIDTH - 80, 16))
         self._feedback_label.setFont_(NSFont.systemFontOfSize_(11))
         self._feedback_label.setAlignment_(NSTextAlignmentCenter)
         self._feedback_label.setTextColor_(NSColor.secondaryLabelColor())
@@ -495,9 +513,9 @@ class PocketpadController(NSObject):
         for index in range(4):
             label = NSTextField.labelWithString_("")
             label.setFrame_(
-                NSMakeRect(42, 154 - index * 26, WINDOW_WIDTH - 84, 20)
+                NSMakeRect(42, 156 - index * 24, WINDOW_WIDTH - 84, 20)
             )
-            label.setFont_(NSFont.systemFontOfSize_(13))
+            label.setFont_(NSFont.systemFontOfSize_(12))
             label.setAlignment_(NSTextAlignmentLeft)
             label.setTextColor_(NSColor.labelColor())
             content.addSubview_(label)
@@ -522,48 +540,68 @@ class PocketpadController(NSObject):
         runtime = self._runner.runtime
         url = runtime.primary_url if runtime is not None else None
         ca_url = runtime.ca_download_url if runtime is not None else None
-        if self._mode == 1 and ca_url:
-            mode = 1
-        else:
+        ca_pem_url = runtime.ca_pem_url if runtime is not None else None
+        if self._mode == 0 and ca_url:
             mode = 0
-            self._mode = 0
+        else:
+            mode = 1
+            self._mode = 1
         if self._mode_control is not None:
-            self._mode_control.setEnabled_forSegment_(bool(ca_url), 1)
+            self._mode_control.setEnabled_forSegment_(bool(ca_url), 0)
             self._mode_control.setSelectedSegment_(mode)
 
-        target_url = ca_url if mode == 1 else url
+        platform = self._platform
+        if self._platform_control is not None:
+            self._platform_control.setHidden_(mode != 0)
+            self._platform_control.setSelectedSegment_(platform)
+
+        if mode == 0:
+            target_url = ca_pem_url if platform == 1 else ca_url
+        else:
+            target_url = url
         if target_url:
             self._url_field.setStringValue_(target_url)
         else:
             self._url_field.setStringValue_("服务正在启动…")
         self._qr_view.setURL_(target_url or "")
 
-        if mode == 1:
+        if mode == 0:
             self._title_label.setStringValue_("安装 pocketpad 根证书")
-            self._subtitle_label.setStringValue_(
-                "用 iPhone 相机扫描二维码，在 Safari 中下载描述文件"
-            )
-            steps = [
-                "① 相机扫码，在 Safari 下载描述文件",
-                "② 设置 → 通用 → VPN 与设备管理 → 安装",
-                "③ 设置 → 通用 → 关于本机 → 证书信任设置",
-                "④ 开启 pocketpad Root CA 完全信任，再切回扫码",
-            ]
+            if platform == 1:
+                self._subtitle_label.setStringValue_(
+                    "用手机浏览器扫码，或打开下方地址下载 ca.pem"
+                )
+                steps = [
+                    "① 扫码或打开下面的地址下载 ca.pem 证书",
+                    "② 设置 → 安全 → 加密与凭据 → 安装证书",
+                    "③ 选「CA 证书」→ 选中刚下载的 ca.pem",
+                    "④ 装好后切到「打开 pocketpad」扫码访问",
+                ]
+            else:
+                self._subtitle_label.setStringValue_(
+                    "用 iPhone 相机扫码，在 Safari 中下载描述文件"
+                )
+                steps = [
+                    "① 相机扫码 → 在 Safari 下载描述文件",
+                    "② 设置 → 通用 → VPN 与设备管理 → 安装",
+                    "③ 设置 → 通用 → 关于本机 → 证书信任设置",
+                    "④ 开启 pocketpad Root CA 完全信任",
+                ]
         else:
-            self._title_label.setStringValue_("在 iPhone 上打开 pocketpad")
+            self._title_label.setStringValue_("在手机上打开 pocketpad")
             self._subtitle_label.setStringValue_(
-                "用 iPhone 相机扫描二维码，或复制下方地址到 Safari"
+                "用手机相机扫描二维码，或复制下方地址到浏览器"
             )
             if ca_url:
                 steps = [
-                    "① 切到顶部「安装根证书」，用相机扫码",
-                    "② 安装描述文件，并在「证书信任设置」中完全信任",
+                    "① 切到顶部「安装根证书」，选好系统扫码",
+                    "② 按提示安装根证书并在系统里完全信任",
                     "③ 装好后切回这里，扫描上面的二维码访问",
                     "",
                 ]
             else:
                 steps = [
-                    "在 iPhone Safari 中打开上面的地址即可",
+                    "在 Safari / Chrome 中打开上面的地址即可",
                     "语音听写与安装到主屏幕需要 HTTPS 和受信任的本地证书",
                     "",
                     "",
@@ -578,7 +616,17 @@ class PocketpadController(NSObject):
             self._feedback_label.setStringValue_("")
         self._refresh_window()
 
+    def switchPlatform_(self, sender) -> None:
+        self._platform = int(sender.selectedSegment())
+        if self._feedback_label is not None:
+            self._feedback_label.setStringValue_("")
+        self._refresh_window()
+
     def showCAQR_(self, sender) -> None:
+        self._mode = 0
+        self.showQR_(None)
+
+    def showOpenQR_(self, sender) -> None:
         self._mode = 1
         self.showQR_(None)
 
@@ -672,7 +720,7 @@ class PocketpadController(NSObject):
         self._refresh_window()
         self._feedback("已生成新的配对令牌，请用手机重新扫码")
         if self._window is not None:
-            self.showQR_(None)
+            self.showOpenQR_(None)
 
     def openConfigFolder_(self, sender) -> None:
         state_dir = Path(self._config.state_dir)

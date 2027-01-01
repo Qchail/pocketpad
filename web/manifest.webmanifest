@@ -1,7 +1,7 @@
 {
   "name": "pocketpad",
   "short_name": "pocketpad",
-  "description": "Turn your iPhone into a full-screen MacBook-style trackpad and voice keyboard for your Mac.",
+  "description": "Turn your phone into a full-screen trackpad and voice keyboard for your Mac.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
