@@ -279,10 +279,10 @@ class PocketpadController(NSObject):
             symbol = "exclamationmark.triangle"
             tip = f"pocketpad 启动失败：{err}"
         elif runtime is not None:
-            symbol = "iphone"
+            symbol = "dot.radiowaves.left.and.right"
             tip = "pocketpad 运行中"
         else:
-            symbol = "iphone"
+            symbol = "dot.radiowaves.left.and.right"
             tip = "pocketpad 正在启动…"
         image = NSImage.imageWithSystemSymbolName_accessibilityDescription_(
             symbol, "pocketpad"
@@ -336,7 +336,8 @@ class PocketpadController(NSObject):
                 enabled=bool(runtime.primary_url),
             )
             if runtime.ca_download_url:
-                add_item("复制根证书安装地址", "menuCopyCA:")
+                add_item("复制 iPhone 根证书地址", "menuCopyCA:")
+                add_item("复制 Android 根证书地址", "menuCopyCAPem:")
             menu.addItem_(NSMenuItem.separatorItem())
 
         if accessibility_trusted():
@@ -594,14 +595,14 @@ class PocketpadController(NSObject):
             )
             if ca_url:
                 steps = [
-                    "① 切到顶部「安装根证书」，选好系统扫码",
+                    "① 切到顶部「安装根证书」，按手机系统选择 iPhone / Android 扫码",
                     "② 按提示安装根证书并在系统里完全信任",
                     "③ 装好后切回这里，扫描上面的二维码访问",
                     "",
                 ]
             else:
                 steps = [
-                    "在 Safari / Chrome 中打开上面的地址即可",
+                    "在手机浏览器（Safari / Chrome）中打开上面的地址即可",
                     "语音听写与安装到主屏幕需要 HTTPS 和受信任的本地证书",
                     "",
                     "",
@@ -667,6 +668,11 @@ class PocketpadController(NSObject):
         runtime = self._runner.runtime
         if runtime is not None and runtime.ca_download_url:
             self._copy_to_pasteboard(runtime.ca_download_url)
+
+    def menuCopyCAPem_(self, sender) -> None:
+        runtime = self._runner.runtime
+        if runtime is not None and runtime.ca_pem_url:
+            self._copy_to_pasteboard(runtime.ca_pem_url)
 
     def authorizeAccessibility_(self, sender) -> None:
         if accessibility_trusted():

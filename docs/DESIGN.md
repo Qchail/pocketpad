@@ -3,10 +3,10 @@
 ## Architecture
 
 ```
-┌──────────────────────── iPhone (Safari / PWA) ─────────────────────────┐
+┌──────────────────── Phone (Safari / Chrome / PWA) ─────────────────────┐
 │  web/app.js                                                            │
 │  ├─ touchpad: Pointer Events (multi-pointer state machine)             │
-│  ├─ voice: textarea ← iOS keyboard dictation; 发送 button              │
+│  ├─ voice: textarea ← system keyboard dictation; 发送 button           │
 │  └─ all deltas batched once per requestAnimationFrame → WebSocket      │
 └───────────────────────────────┬────────────────────────────────────────┘
                                 │ wss://<mac-ip>:47800/ws?t=<token>
@@ -22,9 +22,9 @@
 
 Why this shape:
 
-* **Https is the default, HTTP stays as fallback.** Secure origins are needed for PWA install/secure-only APIs and let Safari persist the app nicely; touchpad/paste still work over the HTTP port. We serve real HTTPS on the LAN with a certificate carrying every local IPv4 (and `localhost`, `.local`) as SANs, so either mkcert-trusted or one-tap "visit anyway" works. A plain HTTP port stays up only as a fallback for touchpad/paste on networks where TLS is blocked.
+* **Https is the default, HTTP stays as fallback.** Secure origins are needed for PWA install/secure-only APIs and let mobile browsers persist the app nicely; touchpad/paste still work over the HTTP port. We serve real HTTPS on the LAN with a certificate carrying every local IPv4 (and `localhost`, `.local`) as SANs, so either mkcert-trusted or one-tap "visit anyway" works. A plain HTTP port stays up only as a fallback for touchpad/paste on networks where TLS is blocked.
 * **Python + pyobjc over Swift** for the MVP: no Xcode project, no codesigning/entitlement cycle — the only OS-level requirement is the Accessibility (TCC) grant for the terminal process. The native Swift menu-bar app is a later distribution wrapper around the same protocol.
-* **Phone keyboard dictation over Whisper.** The user asked "对着手机说话 → 输入到对话框". Reusing the iOS keyboard's Siri dictation gives free, accurate, offline-capable 中文/English speech-to-text inside an ordinary `<textarea>`; we only need to ship text across. No audio capture, no model download, no privacy concern. (Streaming audio with `Speech` framework is a future option for languages without iOS dictation.)
+* **Phone keyboard dictation over Whisper.** The user asked "对着手机说话 → 输入到对话框". Reusing the phone's system keyboard dictation (Siri on iOS, Gboard / third-party IMEs on Android) gives free, accurate speech-to-text inside an ordinary `<textarea>`; we only need to ship text across. No audio capture, no model download, no privacy concern. (Streaming audio with native speech frameworks is a future option for languages without system dictation.)
 * **All input synthesized on the Mac**, never as browser DOM events. That's what lets one phone drive any app — terminal, VS Code, browser — wherever the Mac's focus is.
 
 ## Wire protocol (JSON over WebSocket)
@@ -50,7 +50,7 @@ Client-side batching: the touchpad only accumulates `moveX/moveY/scrollAccX/scro
 
 * **Pointer Events** with `pointerId` map; `touch-action: none` on the pad.
 * State machine: 1 pointer → drag/click; 1 pointer held ≥ 380 ms without moving >14 px → right click; quick second tap (within 320 ms / 44 px) followed by movement >5 px → drag-lock (`down`, double-tap-drag); second tap lifted without movement → double click; two-finger quick tap no longer right-clicks (long-press is right click); 2 pointers → centroid-based 2D scroll with momentum (v×0.94/frame) and pinch zoom (finger spread with 1.5 px deadband and same-direction gating → continuous `zoom` deltas; resting-finger jitter cannot accumulate; scroll suppressed during dominant pinch); 2-finger quick tap (<420 ms, <12 px travel) → right click; ≥3 pointers → swipe fires a `gesture` once the centroid travels >55 px on the dominant axis, remaining fingers are suppressed (`mode='done'`) so they never become a click/scroll; quick single taps within 300 ms and 40 px → double click. `scrollSens` (0.3–3.0, was missing from DEFAULTS → `undefined` made scroll accumulator NaN, the 2026-12-26 two-finger-scroll bug) is now in DEFAULTS and exposed in the settings sheet.
-* **Voice flow:** focus textarea → iOS shows keyboard → user taps its dictation mic → speaks → taps 发送. The app blurs/hides the keyboard only when the user taps 收起键盘 or when Mac focus leaves the text input, so the keyboard never collapses when moving between 发送 / 清空 / 删除.
+* **Voice flow:** focus textarea → phone keyboard appears → user taps its dictation mic → speaks → taps 发送. The app blurs/hides the keyboard only when the user taps 收起键盘 or when Mac focus leaves the text input, so the keyboard never collapses when moving between 发送 / 清空 / 删除.
 * **Wake lock:** `navigator.wakeLock.request('screen')` on load and on every visibility change / pointerdown; rejected silently if unavailable. At ~6 %/h it keeps the page alive while you're in the chair.
 * **PWA:** manifest + SVG icon enable Add to Home Screen; token is captured from `?t=` once and kept in `localStorage`, then stripped from the URL.
 
@@ -71,9 +71,9 @@ Client-side batching: the touchpad only accumulates `moveX/moveY/scrollAccX/scro
 
 ## Known limitations
 
-* No iOS app: cannot read hardware volume buttons, cannot run in background when Safari is suspended (screen on + PWA + wake lock mitigates), no true "hold mouse button" tactile feedback.
+* No native app (PWA only): cannot read hardware volume buttons, cannot run in background when the mobile browser suspends the page (screen on + PWA + wake lock mitigates), no true "hold mouse button" tactile feedback.
 * Single phone, single `ThreadPoolExecutor` worker serialises all events (intentional ordering guarantee; ~10 k events/s ceiling, far above human input).
-* Self-signed cert flow on iOS: Safari might require "Show Details → Visit" after each cert regeneration.
+* Self-signed cert flow: Safari on iOS may require "Show Details → Visit" and Chrome on Android "Advanced → Proceed" after each cert regeneration.
 * Synthetic `⌘V` is ignored in Secure Input contexts and when the target app is not focused on the Mac.
 * mkcert not bundled; without it the first visit shows a certificate warning.
 
@@ -85,4 +85,4 @@ Client-side batching: the touchpad only accumulates `moveX/moveY/scrollAccX/scro
 
 ## History
 
-Derived from a Nov 2026 design session after surveying open-source phone-remote projects (CmdPalm, VoiceBridge, AirDeck, air-remote, AirType, KDE Connect, OpenCouchpad). MVP scope: full-screen MacBook-style trackpad (move/click/double/drag/right-click/2D scroll/pinch zoom/3-finger swipes) + collapsible iOS-dictation-to-Mac paste with optional Return + phone/app settings + one-command launch.
+Derived from a Nov 2026 design session after surveying open-source phone-remote projects (CmdPalm, VoiceBridge, AirDeck, air-remote, AirType, KDE Connect, OpenCouchpad). MVP scope: full-screen MacBook-style trackpad (move/click/double/drag/right-click/2D scroll/pinch zoom/3-finger swipes) + collapsible system-dictation-to-Mac paste with optional Return + phone/app settings + one-command launch.

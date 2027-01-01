@@ -16,7 +16,7 @@
   }
   const token = localStorage.getItem(TOKEN_KEY) || '';
 
-  // Track the visual viewport so the input panel stays above the iOS keyboard.
+  // Track the visual viewport so the input panel stays above the on-screen keyboard (iOS / Android).
   const vv = window.visualViewport;
   let kbPeak = 0;
   let panelHideTimer = 0;
@@ -1026,7 +1026,7 @@
           let out = {};
           try { out = JSON.parse(xhr.responseText || '{}'); } catch (_) {}
           if (out && out.focus) {
-            // Still inside the pointerup user gesture: iOS will show the keyboard.
+            // Still inside the pointerup user gesture: the browser will show the keyboard.
             openInputPanel();
             focusDraft();
           } else if (out && out.focus === false && !inputPanel.classList.contains('hidden')) {
@@ -1173,7 +1173,7 @@
   $('btn-input').addEventListener('click', () => {
     if (inputPanel.classList.contains('hidden')) {
       openInputPanel();
-      // Focus inside the click gesture so iOS raises the keyboard immediately.
+      // Focus inside the click gesture so the browser raises the keyboard immediately.
       focusDraft();
       return;
     }
@@ -1216,7 +1216,7 @@
     if (e.target.closest('button')) panelButtonPressUntil = performance.now() + 600;
   }, true);
 
-  // Keep the textarea focused (and the iOS keyboard up) when tapping buttons.
+  // Keep the textarea focused (and the keyboard up) when tapping buttons.
   for (const el of document.querySelectorAll('button')) {
     el.addEventListener('mousedown', (e) => e.preventDefault());
   }

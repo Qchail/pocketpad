@@ -146,7 +146,7 @@ def _load_ca_path(request: web.Request) -> Path | None:
 
 
 async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
-    """Serve the mkcert root CA wrapped as an iOS configuration profile."""
+    """Serve the mkcert root CA wrapped as an iOS configuration profile (iPhone)."""
     log.info("serving CA profile to %s", request.remote)
     ca_path = _load_ca_path(request)
     if not ca_path:
@@ -195,7 +195,7 @@ async def ca_mobileconfig(request: web.Request) -> web.StreamResponse:
 
 
 async def ca_cert(request: web.Request) -> web.StreamResponse:
-    """Serve the mkcert root CA so an iPhone can install + trust it."""
+    """Serve the mkcert root CA as PEM (Android / manual install)."""
     log.info("serving CA pem to %s", request.remote)
     ca_path = _load_ca_path(request)
     if not ca_path:
@@ -385,11 +385,11 @@ def _print_banner(
     ca_url = f"http://{ips[0]}:{http_port}/ca.mobileconfig" if (is_mkcert and http_port) else None
     if ca_url:
         ca_pem = ca_url.replace("/ca.mobileconfig", "/ca.pem")
-        lines.append("  ① 首次使用：先安装根证书（只需一次）")
-        lines.append("     iPhone：相机扫下面的二维码 → 允许下载描述文件 → 设置→已下载描述文件")
+        lines.append("  ① 首次使用：先安装根证书（只需一次；按手机系统选择）")
+        lines.append("     iPhone：用相机扫下面的二维码 → 允许下载描述文件 → 设置→已下载描述文件")
         lines.append("       （或 通用→VPN与设备管理）安装 pocketpad Root CA →")
         lines.append("       设置 → 通用 → 关于本机 → 证书信任设置 → 打开 pocketpad Root CA 开关")
-        lines.append(f"     Android：浏览器打开 {ca_pem} 下载，再到")
+        lines.append("     Android：用手机浏览器打开下面的 ca.pem 地址下载，再到")
         lines.append("       设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书 导入（路径因机型而异）")
         lines.append("")
         try:
@@ -399,11 +399,12 @@ def _print_banner(
         except Exception as err:
             lines.append(f"  (二维码生成失败: {err})")
         lines.append("")
-        lines.append(f"     下载地址: {ca_url}")
+        lines.append(f"     二维码地址（iPhone 描述文件）: {ca_url}")
+        lines.append(f"     Android 证书地址: {ca_pem}")
         lines.append("")
         lines.append("  ② 然后扫下面的二维码打开触控板（或把它添加到主屏幕）：")
     else:
-        lines.append("  用 iPhone 相机扫下面的二维码，或在 Safari 打开地址：")
+        lines.append("  用手机相机或浏览器扫码打开下面的二维码，或直接打开地址：")
     lines.append("")
     if primary_url:
         try:
@@ -426,12 +427,13 @@ def _print_banner(
         lines.append(f"  证书: mkcert（根证书在 {ca}）")
         if not ca_url:
             lines.append(
-                "  首次使用: 把上面的根证书隔空投送到 iPhone 安装，"
-                "再到 设置→通用→关于本机→证书信任设置 启用"
+                "  首次使用: 按上面的平台说明安装并信任根证书"
+                "（iPhone：描述文件；Android：导入 ca.pem）"
             )
     else:
         lines.append(
-            "  证书: 自签名（首次打开点“显示详细信息→继续访问”；语音听写或PWA建议使用可信证书，"
+            "  证书: 自签名（首次打开在证书警告页点“继续访问”：iPhone Safari「显示详细信息→访问此网站」，"
+            "Android Chrome「高级→继续前往」；语音听写或PWA建议使用可信证书，"
             "执行 `brew install mkcert` 后重启本服务即可自动切换）"
         )
     if accessibility_trusted():

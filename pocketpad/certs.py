@@ -1,14 +1,14 @@
 """TLS certificate provisioning for local HTTPS.
 
-iOS Safari only exposes motion sensors (DeviceMotionEvent.requestPermission)
-and getUserMedia in a secure context, so the phone page must be served over
-HTTPS with a certificate it trusts.
+Mobile browsers only expose secure-context APIs (e.g. Screen Wake Lock,
+DeviceMotionEvent, getUserMedia) over HTTPS, so the phone page must be served
+over HTTPS with a certificate it trusts.
 
 Order of preference:
 1. Reuse existing cert/key in the state dir when still valid for current IPs.
 2. mkcert (if installed): issues a cert from a local CA that can be trusted
-   once on the iPhone.
-3. openssl self-signed cert: works, but the iPhone shows a warning.
+   once on the phone (iOS profile or Android CA import).
+3. openssl self-signed cert: works, but the phone browser shows a warning.
 """
 
 from __future__ import annotations

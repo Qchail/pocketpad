@@ -6,11 +6,11 @@
 
 <p align="center">
   <b>Turn your phone into a full-screen Mac trackpad and voice keyboard.</b><br>
-  No app. No account. Just your browser — iPhone or Android.
+  No app. No account. Just your browser — iOS or Android.
 </p>
 
 <p align="center">
-  <a href="#quick-start"><img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20%7C%20iPhone%20%7C%20Android-black"></a>
+  <a href="#quick-start"><img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20%7C%20iOS%20%7C%20Android-black"></a>
   <a href="requirements.txt"><img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
   <a href="https://github.com/Qchail/pocketpad/pulls"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
@@ -45,8 +45,8 @@ pocketpad turns your whole phone screen into a Mac trackpad and voice keyboard. 
 
 ## Why pocketpad
 
-- **No iOS app, no signing, no expiry.** The phone is just a PWA served by a local HTTPS + WebSocket server running on the Mac. No provisioning profile, no TestFlight, no 7-day rebuild.
-- **Voice without audio streaming.** iOS keyboard dictation (Siri engine, 中文 / English, offline-capable) does the speech-to-text. The Mac only receives text, then does `pbcopy` → `⌘V` → optional `⏎` and restores your clipboard. No Whisper, no audio upload, no model download.
+- **No native app, no signing, no expiry.** The phone is just a PWA served by a local HTTPS + WebSocket server running on the Mac — add it to your home screen from Safari on iPhone or Chrome on Android. No app store, no provisioning profile, no TestFlight, no 7-day rebuild.
+- **Voice without audio streaming.** Your phone's system keyboard dictation (Siri dictation on iPhone, Gboard / other IMEs on Android) does the speech-to-text. The Mac only receives text, then does `pbcopy` → `⌘V` → optional `⏎` and restores your clipboard. No Whisper, no audio upload, no model download.
 - **Native macOS input.** Every event is synthesized with Quartz `CGEvent` — cursor, scroll, zoom, Spaces, Launchpad, keys — so one phone can drive any app, not just browsers.
 - **Never floods the wire.** Touch deltas are batched once per animation frame into a single WebSocket message, coalescing 120 Hz touch sampling into one small packet per frame.
 - **LAN-only and token-paired.** Random bearer token in the pairing URL; no cloud, no telemetry.
@@ -72,7 +72,7 @@ pocketpad turns your whole phone screen into a Mac trackpad and voice keyboard. 
 
 ### Text & voice
 
-- Tap **⌨ 输入**, type or use the iOS keyboard mic to dictate, then tap **发送** to paste into the focused Mac field — optionally followed by Return.
+- Tap **⌨ 输入**, type or use your system keyboard's mic to dictate (Siri on iPhone, Gboard / other IMEs on Android), then tap **发送** to paste into the focused Mac field — optionally followed by Return.
 - **清空** clears the phone draft only.
 - Focus-aware: when a text field gains focus on the Mac, the input panel can pop up automatically (toggle in settings).
 - Phone-side settings: touchpad sensitivity, scroll sensitivity, invert scroll, auto-Enter after send, auto-open input panel.
@@ -97,12 +97,12 @@ cd pocketpad
   [纯HTTP·仅触控/键盘] http://192.168.1.20:47801/?t=4f3a...
 ```
 
-**First-time order matters:** if you want a trusted certificate (recommended, and required for Add to Home Screen), install the CA **first** — when mkcert is active the banner prints ① the CA profile QR with install/trust steps, then ② the touchpad QR. Trust the CA, then scan the touchpad QR. You can skip ① entirely and tap *Show Details → Visit this website* after scanning ②, at the cost of the warning coming back on later sessions.
+**First-time order matters:** if you want a trusted certificate (recommended, and required for Add to Home Screen), install the CA **first** — when mkcert is active the banner prints ① the CA install QR (iPhone: profile at `/ca.mobileconfig`; Android: open `http://<mac-ip>:47801/ca.pem` in the browser) with install/trust steps, then ② the touchpad QR. Install and trust the CA for your platform, then scan ②. You can also skip ① entirely and choose to continue past the certificate warning (iPhone Safari: *Show Details → Visit this website*; Android Chrome: *Advanced → Proceed*), at the cost of the warning coming back on later sessions.
 
 The `?t=` token is stored in `localStorage` and stripped from the URL, so you can **Add to Home Screen** and reopen it later like an app.
 
 > [!IMPORTANT]
-> The iPhone and the Mac must be in the **same Layer-2 network**. If the Mac sits behind a second NAT/repeater (check: `traceroute <phone-or-router-ip>` showing an extra hop, or different `/24` subnets), the phone cannot reach the server — see [Troubleshooting](#troubleshooting).
+> The phone and the Mac must be in the **same Layer-2 network**. If the Mac sits behind a second NAT/repeater (check: `traceroute <phone-or-router-ip>` showing an extra hop, or different `/24` subnets), the phone cannot reach the server — see [Troubleshooting](#troubleshooting).
 
 ### Check everything first
 
@@ -137,23 +137,22 @@ Also note: synthetic keystrokes are dropped while a password field has **Secure 
 
 ### 2. Trusted HTTPS on the phone (recommended)
 
-HTTPS unlocks PWA install and iOS-only secure APIs. Two modes:
+HTTPS unlocks PWA install and secure browser APIs (screen wake lock, motion sensors, etc.). Two modes:
 
-**mkcert (recommended).** Install `mkcert` (`brew install mkcert`), restart `./run.sh`; it switches automatically and prints a second QR for the CA profile:
+**mkcert (recommended).** Install `mkcert` (`brew install mkcert`), restart `./run.sh`; it switches automatically and prints the CA install QR and URLs:
 
-1. Scan the CA QR (or open `http://<mac-ip>:47801/ca.mobileconfig` on the phone) → allow the profile download.
-2. Install it in *Settings → Profile Downloaded* (or *General → VPN & Device Management*) — it is named **pocketpad Root CA**.
-3. Enable full trust in *Settings → General → About → Certificate Trust Settings*.
+- **iPhone:** Scan the CA QR (or open `http://<mac-ip>:47801/ca.mobileconfig` on the phone) → allow the profile download → install **pocketpad Root CA** in *Settings → Profile Downloaded* (or *General → VPN & Device Management*) → enable full trust in *Settings → General → About → Certificate Trust Settings*.
+- **Android:** Open `http://<mac-ip>:47801/ca.pem` in the phone browser to download the certificate → import it under *Settings → Security → Encryption & credentials → Install a certificate → CA certificate* (wording varies by OEM).
 
-That's a one-time step; the same root CA (and `mkcert -install` on the Mac) keeps working across restarts and IP changes, because certificates are re-issued for the new IPs automatically. `/ca.pem` is also available as a plain certificate download.
+That's a one-time step; the same root CA (and `mkcert -install` on the Mac) keeps working across restarts and IP changes, because certificates are re-issued for the new IPs automatically.
 
-**No cert install needed.** Whether the cert comes from mkcert or from the built-in openssl fallback, you can skip installing the CA entirely: on iPhone Safari tap *Show Details → Visit this website* and everything works for that session. The plain-HTTP port (47801) also works as a fallback for touchpad and paste.
+**No cert install needed.** Whether the cert comes from mkcert or from the built-in openssl fallback, you can skip installing the CA entirely: continue past the browser warning (iPhone Safari: tap *Show Details → Visit this website*; Android Chrome: tap *Advanced → Proceed*) and everything works for that session. The plain-HTTP port (47801) also works as a fallback for touchpad and paste.
 
-Installing and trusting the CA (steps above) buys you two conveniences instead of one-tap bypass: no warning after Safari restarts or after the certificate is re-issued for a new IP, and **Add to Home Screen / standalone PWA launches work reliably** (the bypass is not persisted in standalone mode, where you'd otherwise get a blank page).
+Installing and trusting the CA (steps above) buys you two conveniences instead of one-tap bypass: no warning after the browser restarts or after the certificate is re-issued for a new IP, and **Add to Home Screen / standalone PWA launches work reliably** (the bypass is not persisted in standalone mode, where you'd otherwise get a blank page).
 
-### 3. Local Network permission (iOS)
+### 3. Local Network permission
 
-Allow when Safari asks. For pinch-to-zoom, enable the system zoom gesture once on the Mac:
+Allow it when Safari asks on iPhone (Android normally needs no separate prompt; allow it if your ROM asks). For pinch-to-zoom, enable the system zoom gesture once on the Mac:
 
 *System Settings → Accessibility → Zoom → Use scroll gesture with modifier keys to zoom*.
 
@@ -161,7 +160,7 @@ Allow when Safari asks. For pinch-to-zoom, enable the system zoom gesture once o
 
 1. Start `./run.sh` (or the menu-bar app). On first run, trust the CA (step ①) if you want a clean browser/PWA experience, then scan the touchpad QR (step ②).
 2. Put the phone flat and use the whole screen as the touchpad. See the gesture table above.
-3. Tap **⌨ 输入** → the textarea focuses and the iOS keyboard appears → tap the 🎤 dictation key on the keyboard → speak → tap **发送**. The text is pasted into whatever Mac field is focused and, by default, followed by Return.
+3. Tap **⌨ 输入** → the textarea focuses and the system keyboard appears → tap the 🎤 dictation key on the keyboard (Siri on iPhone, Gboard / other IMEs on Android) → speak → tap **发送**. The text is pasted into whatever Mac field is focused and, by default, followed by Return.
 4. Tap **关闭** to hide the input panel and return to the touchpad.
 
 ## Configuration
@@ -206,10 +205,11 @@ Override the directory with the `POCKETPAD_STATE_DIR` environment variable. Phon
 | Cursor doesn't move / text doesn't paste | Accessibility permission missing. `./run.sh --check` should show `已授予 ✓`; grant it to the exact app running Python (or `pocketpad.app`) and restart. |
 | Page shows "尚未配对" | The token in `localStorage` no longer matches (e.g. after `--new-token`). Reopen the printed link with `?t=…`. |
 | HTTPS page won't load on phone | Firewall blocking 47800/47801; or the cert does not cover the current IP (restart the server to re-issue). `curl -k https://<mac-ip>:47800/healthz` isolates it. |
-| A click lands somewhere unexpected | The focus watcher popped the input panel; or you tapped the pad instead of an iOS keyboard button. Toggle auto-open in settings. |
+| A click lands somewhere unexpected | The focus watcher popped the input panel; or you tapped the pad instead of a system keyboard button. Toggle auto-open in settings. |
 | Text pasted into the wrong field | Pasting goes to whatever is focused on the Mac — tap the target field first (or let auto-open focus it). |
 | Two-finger scroll feels wrong | Tune scroll sensitivity / invert scroll in the phone settings sheet. |
-| Does it work on Android? | Yes — the phone side is just a PWA. Open the tokenized HTTPS link in Chrome; if you skip installing the CA, tap *Advanced → Proceed* on the certificate warning. To install the CA, open `http://<mac-ip>:47801/ca.pem` and import it under Settings → Security → Encryption & credentials → Install a certificate → CA certificate (wording varies by OEM). Voice input uses the system keyboard's dictation (Gboard, etc.). Note: some Android skins reserve three-finger gestures for screenshots or use edge-back gestures that may clash with trackpad gestures; iPhone is the primary tested platform, Android is best-effort. |
+| How do I use it on iPhone? | Open the tokenized HTTPS link in Safari and use **Add to Home Screen**. Without the CA, tap *Show Details → Visit this website* on the warning; with the CA, scan the `/ca.mobileconfig` QR, install the profile in *Settings → Profile Downloaded*, then enable full trust in *Settings → General → About → Certificate Trust Settings*. Voice input uses the system keyboard's 🎤 dictation (Siri). |
+| How do I use it on Android? | Open the tokenized HTTPS link in Chrome and use **Add to Home Screen**. Without the CA, tap *Advanced → Proceed* on the warning; with the CA, open `http://<mac-ip>:47801/ca.pem` and import it under *Settings → Security → Encryption & credentials → Install a certificate → CA certificate* (wording varies by OEM). Voice input uses the system keyboard's dictation (Gboard, etc.). Note: some Android skins reserve three-finger gestures for screenshots or use edge-back gestures that may clash with trackpad gestures; adjust them in the system gesture settings if needed. |
 | Menu-bar app logs | `~/.config/pocketpad/pocketpad.log` (menu: open log folder). |
 
 ## Roadmap
@@ -245,7 +245,7 @@ pocketpad/
 
 ## Contributing
 
-Issues and PRs are welcome. Good first areas: gesture tuning, iPhone models / iOS versions quirks, Windows/Linux server ports, and translation of the UI. For bigger changes, open an issue first — the wire protocol and design rationale are documented in [`docs/DESIGN.md`](docs/DESIGN.md).
+Issues and PRs are welcome. Good first areas: gesture tuning, phone models / iOS & Android versions and ROM quirks, Windows/Linux server ports, and translation of the UI. For bigger changes, open an issue first — the wire protocol and design rationale are documented in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ```bash
 ./run.sh -v             # run with verbose server logs (auto-reloads on source changes)

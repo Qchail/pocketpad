@@ -14,7 +14,7 @@ from .config import Config
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="pocketpad",
-        description="iPhone → Mac 遥控器：全屏触控板 + 语音听写",
+        description="手机 → Mac 遥控器：全屏触控板 + 语音听写",
     )
     p.add_argument("--https-port", type=int, default=47800, help="HTTPS 端口（默认 47800）")
     p.add_argument("--http-port", type=int, default=47801, help="HTTP 端口（默认 47801）")

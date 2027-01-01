@@ -88,7 +88,7 @@ info.update(
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
         "NSLocalNetworkUsageDescription": (
-            "pocketpad 在局域网内提供触控板和语音输入服务，供你的 iPhone 连接。"
+            "pocketpad 在局域网内提供触控板和语音输入服务，供你的手机（iPhone / Android）连接。"
         ),
     }
 )
