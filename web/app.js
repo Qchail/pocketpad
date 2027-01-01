@@ -68,10 +68,13 @@
   syncViewport();
 
   // ---------------------------------------------------------------- settings
-  const MAX_SHORTCUTS = 8;
+  const MAX_SHORTCUTS = 12;
   const DEFAULT_SHORTCUTS = [
-    { id: 's1', label: '快捷键1', combo: '', double: false },
-    { id: 's2', label: '快捷键2', combo: '', double: false },
+    { id: 'copy', label: '复制', combo: 'cmd+c', double: false },
+    { id: 'paste', label: '粘贴', combo: 'cmd+v', double: false },
+    { id: 'cut', label: '剪切', combo: 'cmd+x', double: false },
+    { id: 'selectall', label: '全选', combo: 'cmd+a', double: false },
+    { id: 'undo', label: '撤销', combo: 'cmd+z', double: false },
   ];
   const DEFAULTS = {
     touchSens: 4.0,
@@ -97,12 +100,24 @@
       double: !!sc?.double,
     };
   }
+  let shortcutsMigrated = false;
   if (!Array.isArray(settings.shortcuts) || settings.shortcuts.length === 0) {
     settings.shortcuts = DEFAULT_SHORTCUTS.map((item) => ({ ...item }));
   } else {
     settings.shortcuts = settings.shortcuts.slice(0, MAX_SHORTCUTS).map(normalizeShortcut);
+    // Old versions seeded two empty "快捷键1/2" placeholders.  Replace those
+    // untouched placeholders with our useful presets (copy/paste/...), while
+    // keeping any shortcuts the user actually configured.
+    const legacyPlaceholders = settings.shortcuts.every(
+      (sc) => !sc.combo && /^快捷键\d+$/.test(sc.label)
+    );
+    if (legacyPlaceholders) {
+      settings.shortcuts = DEFAULT_SHORTCUTS.map((item) => ({ ...item }));
+      shortcutsMigrated = true;
+    }
   }
   const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  if (shortcutsMigrated) saveSettings();
 
   // ------------------------------------------------------------- WebSocket
   let ws = null;
@@ -1401,6 +1416,7 @@
   const shortcutSheet = $('shortcut-sheet');
   const shortcutList = $('shortcut-list');
   let editingShortcutId = null;
+  let newShortcutId = null;
   let pickedKey = '';
   let extraOpen = false;
 
@@ -1601,8 +1617,9 @@
       chip.classList.toggle('on', on);
       chip.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    $('sc-sheet-title').textContent = `编辑 · ${sc.label}`;
-    $('sc-delete').classList.toggle('hidden', settings.shortcuts.length <= 1);
+    const isNew = newShortcutId === sc.id;
+    $('sc-sheet-title').textContent = isNew ? '新增快捷键' : `编辑 · ${sc.label}`;
+    $('sc-delete').classList.toggle('hidden', isNew || settings.shortcuts.length <= 1);
     updateShortcutPreview();
     sheet.classList.add('hidden');
     shortcutSheet.classList.remove('hidden');
@@ -1611,9 +1628,36 @@
   }
 
   function closeShortcutEditor() {
+    if (newShortcutId && editingShortcutId === newShortcutId) {
+      const idx = settings.shortcuts.findIndex((item) => item.id === newShortcutId);
+      if (idx >= 0) {
+        settings.shortcuts.splice(idx, 1);
+        saveSettings();
+        renderShortcutBar();
+        renderShortcutSettings();
+      }
+    }
+    newShortcutId = null;
     shortcutSheet.classList.add('hidden');
     editingShortcutId = null;
     document.activeElement?.blur?.();
+  }
+
+  function addShortcut() {
+    if (settings.shortcuts.length >= MAX_SHORTCUTS) return;
+    const num = settings.shortcuts.length + 1;
+    const sc = {
+      id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+      label: `快捷键${num}`,
+      combo: '',
+      double: false,
+    };
+    settings.shortcuts.push(sc);
+    newShortcutId = sc.id;
+    saveSettings();
+    renderShortcutBar();
+    renderShortcutSettings();
+    openShortcutEditor(sc.id);
   }
 
   function renderShortcutBar() {
@@ -1621,6 +1665,9 @@
     const show = settings.showShortcuts !== false;
     shortcutBar.classList.toggle('hidden', !show);
     if (!show) return;
+    const scroll = document.createElement('div');
+    scroll.className = 'shortcut-scroll';
+    shortcutBar.appendChild(scroll);
     for (const sc of settings.shortcuts) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1673,15 +1720,16 @@
         triggerShortcut(sc);
         flashEl(btn);
       });
-      shortcutBar.appendChild(btn);
+      scroll.appendChild(btn);
     }
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'sc-edit-btn';
-    edit.setAttribute('aria-label', '编辑快捷键');
-    edit.textContent = '✎';
-    edit.addEventListener('click', () => $('btn-settings').click());
-    shortcutBar.appendChild(edit);
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'sc-plus-btn';
+    add.setAttribute('aria-label', '添加快捷键');
+    add.textContent = '＋';
+    add.classList.toggle('hidden', settings.shortcuts.length >= MAX_SHORTCUTS);
+    add.addEventListener('click', addShortcut);
+    shortcutBar.appendChild(add);
   }
 
   function renderShortcutSettings() {
@@ -1737,6 +1785,7 @@
     sc.label = name || sc.label || '快捷键';
     sc.combo = canonicalCombo(selectedShortcutMods(), key);
     sc.double = $('sc-double').checked;
+    newShortcutId = null;
     saveSettings();
     renderShortcutBar();
     renderShortcutSettings();
@@ -1757,21 +1806,7 @@
     renderShortcutSettings();
     closeShortcutEditor();
   });
-  $('btn-add-shortcut').addEventListener('click', () => {
-    if (settings.shortcuts.length >= MAX_SHORTCUTS) return;
-    const num = settings.shortcuts.length + 1;
-    const sc = {
-      id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
-      label: `快捷键${num}`,
-      combo: '',
-      double: false,
-    };
-    settings.shortcuts.push(sc);
-    saveSettings();
-    renderShortcutBar();
-    renderShortcutSettings();
-    openShortcutEditor(sc.id);
-  });
+  $('btn-add-shortcut').addEventListener('click', addShortcut);
 
   // -------------------------------------------------------------------- start
   syncSettingsUI();
