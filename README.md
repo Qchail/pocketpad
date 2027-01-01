@@ -22,6 +22,10 @@
 
 ---
 
+<p align="center">
+  <img src="docs/demo.jpg" width="880" alt="Reclining in an office chair with legs crossed, controlling a Mac by voice from a phone">
+</p>
+
 **Lean back. Your Mac is in your hand.**
 
 Coding, writing docs, editing a spreadsheet, replying to messages — you don't have to sit bolt upright and reach for the keyboard.
@@ -33,9 +37,6 @@ pocketpad turns your whole phone screen into a Mac trackpad and voice keyboard. 
 - **Readable from farther away.** Reclining puts your eyes farther from the screen, so pinch with two fingers to zoom into the page.
 - **Every gesture, intact.** Tap to click, long-press to right-click, double-tap-and-hold to drag; two-finger swipe to scroll and pinch to zoom; three fingers left/right for Spaces, up/down for Mission Control, pinch for Launchpad; shake the trackpad to magnify and center the pointer.
 
-<!-- Demo: add a screen recording at docs/demo.gif and embed it here:
-<p align="center"><img src="docs/demo.gif" width="720" alt="pocketpad demo"></p>
--->
 
 ## Why pocketpad
 
