@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import os
 import plistlib
 import shutil
 import subprocess
@@ -1094,18 +1095,46 @@ class InputController:
     def paste(self, text: str, enter: bool = False) -> None:
         """Set clipboard, press Cmd+V, then restore the old clipboard."""
         text = str(text)
+        # A Finder-launched app has no LANG/LC_CTYPE.  In that environment
+        # macOS pbcopy/pbpaste silently use a non-UTF-8 encoding: pbcopy exits
+        # 0 while writing an empty clipboard, so Cmd+V pastes nothing.  Force
+        # a UTF-8 locale for the clipboard tools regardless of app env.
+        env = os.environ.copy()
+        for key in ("LC_ALL", "LC_MESSAGES"):
+            env.pop(key, None)
+        env["LANG"] = "en_US.UTF-8"
+        env["LC_CTYPE"] = "UTF-8"
         old: str | None = None
         try:
-            r = subprocess.run(["pbpaste"], capture_output=True, timeout=1)
+            r = subprocess.run(
+                ["/usr/bin/pbpaste"], capture_output=True, timeout=1, env=env
+            )
             old = r.stdout.decode("utf-8", errors="replace")
         except Exception:
             old = None
         try:
-            subprocess.run(
-                ["pbcopy"], input=text.encode("utf-8"), timeout=2, check=True
+            r = subprocess.run(
+                ["/usr/bin/pbcopy"], input=text.encode("utf-8"),
+                timeout=2, env=env, capture_output=True,
+            )
+            if r.returncode != 0:
+                log.warning("pbcopy failed: %s", r.stderr.decode(errors="replace"))
+                return
+        except Exception:
+            log.exception("pbcopy error")
+            return
+        try:
+            from .focus_watch import _attr, _frontmost_pid, focused_editable
+
+            pid = _frontmost_pid()
+            focused = focused_editable(pid) if pid is not None else None
+            role = _attr(focused[1], "AXRole") if focused else None
+            log.info(
+                "paste: len=%d enter=%s front=%s focused=%s cursor=%s",
+                len(text), enter, pid, role, self._position(),
             )
         except Exception:
-            return
+            pass
         time.sleep(0.05)
         self.key("cmd+v")
         if enter:
@@ -1113,10 +1142,17 @@ class InputController:
             self.key("return")
         if old is not None:
             def restore() -> None:
-                time.sleep(0.6)
+                time.sleep(1.0)
                 try:
+                    # Don't clobber a clipboard the user changed meanwhile.
+                    cur = subprocess.run(
+                        ["/usr/bin/pbpaste"], capture_output=True, timeout=1, env=env
+                    )
+                    if cur.stdout.decode("utf-8", errors="replace") != text:
+                        return
                     subprocess.run(
-                        ["pbcopy"], input=old.encode("utf-8"), timeout=2
+                        ["/usr/bin/pbcopy"], input=old.encode("utf-8"),
+                        timeout=2, env=env,
                     )
                 except Exception:
                     pass
