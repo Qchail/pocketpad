@@ -1339,13 +1339,34 @@ class InputController:
             removed = old[len(text):]
             if self._can_backspace(removed):
                 if focused is not None:
-                    end = self._utf16_len(text)
-                    self._apply_live_selection(focused, text, end, end)
+                    # Backspace deletes before the caret, so place it at the end
+                    # of the old (longer) text, not the new shorter text.
+                    end = self._utf16_len(old)
+                    self._apply_live_selection(focused, old, end, end)
                 self._live_backspaces(len(removed))
                 self._live_text = text
                 return
         self._live_replace(text)
         self._live_text = text
+
+    @staticmethod
+    def _live_value(element):
+        """Read the real field text; some apps expose their placeholder as AXValue."""
+        from .focus_watch import _attr
+
+        text = _attr(element, AX.kAXValueAttribute)
+        if not isinstance(text, str):
+            return None
+        ph = _attr(element, "AXPlaceholderValue")
+        if isinstance(ph, str) and ph and text in (ph, ph + "\n"):
+            return ""
+        # Chromium/Electron contenteditable (e.g. Orca's tiptap input) reports
+        # the grey placeholder as AXValue with a trailing newline when empty.
+        for key in ("AXTitle", "AXDescription"):
+            cand = _attr(element, key)
+            if isinstance(cand, str) and cand and text == cand + "\n":
+                return ""
+        return text
 
     @staticmethod
     def _read_live_state(focused):
@@ -1356,7 +1377,7 @@ class InputController:
             from .focus_watch import _attr
 
             element = focused[1]
-            text = _attr(element, AX.kAXValueAttribute)
+            text = InputController._live_value(element)
             if not isinstance(text, str):
                 return None
             length = len(text.encode("utf-16-le", "surrogatepass")) // 2
