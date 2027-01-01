@@ -1,43 +1,79 @@
 # pocketpad
 
-Turn your iPhone into a **full-screen MacBook-style trackpad and voice keyboard** for your Mac — so you can lean back in your chair and web-code from your phone.
+<p align="center">
+  <img src="web/icon.svg" width="128" height="128" alt="pocketpad icon">
+</p>
 
-握在手里的 iPhone 整块屏幕就是 Mac 触控板：单指移动/轻点/长按拖拽，双指滚动/捏合缩放/轻点右键，三指滑动切换桌面与调度中心，三指捏合打开 Launchpad、三指张开关闭 Launchpad；需要打字时点右上角「⌨ 输入」，对着 iOS 键盘听写、点「发送」直接把文字粘贴进 Mac 当前输入框并回车。无需安装 App，Safari 打开即可。
+<p align="center">
+  <b>Turn your iPhone into a full-screen MacBook-style trackpad and voice keyboard for your Mac.</b><br>
+  No iOS app. No App Store. No account. Just Safari.
+</p>
 
-## Why this design
+<p align="center">
+  <a href="#quick-start"><img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20%7C%20iOS-black"></a>
+  <a href="requirements.txt"><img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-blue"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
+  <a href="https://github.com/Qchail/pocketpad/pulls"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
+</p>
 
-- **No iOS app, no signing.** The phone runs a PWA (plain HTML/JS) served by a local HTTPS + WebSocket server on the Mac. Works for 8 days? No — no expiry, no provisioning profile.
-- **Voice reuses the iOS keyboard's built-in dictation** (Siri engine, 中文/English, offline-capable). The server only bridges text → clipboard → `⌘V` → optional `⏎`, never streaming audio. No Whisper, no audio upload.
-- **All events batched per animation frame** so the WebSocket is never flooded.
+<p align="center">
+  English · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-## Features (MVP)
+---
 
-| Feature | Phone gesture | Mac action |
+Lean back in your chair, put your iPhone flat on the desk, and use its entire screen as your Mac's trackpad. Single-finger tap to click, long-press to right-click, double-tap-and-hold to drag, two-finger swipe to scroll, pinch to zoom the screen, three-finger swipe to switch Spaces or open Mission Control, pinch to open Launchpad, and shake to find the pointer. When you need to type, tap **⌨ 输入**, dictate with the iOS keyboard, and the text is pasted straight into whatever field is focused on your Mac.
+
+<!-- Demo: add a screen recording at docs/demo.gif and embed it here:
+<p align="center"><img src="docs/demo.gif" width="720" alt="pocketpad demo"></p>
+-->
+
+## Why pocketpad
+
+- **No iOS app, no signing, no expiry.** The phone is just a PWA served by a local HTTPS + WebSocket server running on the Mac. No provisioning profile, no TestFlight, no 7-day rebuild.
+- **Voice without audio streaming.** iOS keyboard dictation (Siri engine, 中文 / English, offline-capable) does the speech-to-text. The Mac only receives text, then does `pbcopy` → `⌘V` → optional `⏎` and restores your clipboard. No Whisper, no audio upload, no model download.
+- **Native macOS input.** Every event is synthesized with Quartz `CGEvent` — cursor, scroll, zoom, Spaces, Launchpad, keys — so one phone can drive any app, not just browsers.
+- **Never floods the wire.** Touch deltas are batched once per animation frame into a single WebSocket message, coalescing 120 Hz touch sampling into one small packet per frame.
+- **LAN-only and token-paired.** Random bearer token in the pairing URL; no cloud, no telemetry.
+
+## Features
+
+### Gestures
+
+| Gesture | Phone action | Mac action |
 | --- | --- | --- |
-| Move cursor | 1-finger drag anywhere on the full-screen pad | `CGEventCreateMouseEvent` MouseMoved |
-| Left click | 1-finger tap | LeftMouseDown + Up |
-| Double click | two quick taps | Left down/up with clickState 1,2 |
-| Drag | double-tap, then hold and move | LeftMouseDown, MouseDragged…, LeftMouseUp on lift |
-| Right click | 1-finger long press (≥380 ms) | RightMouseDown + Up |
-| Scroll | 2-finger slide (vertical + horizontal, momentum) | pixel ScrollWheel (direction configurable) |
-| Screen zoom | 2-finger pinch | macOS Accessibility Zoom (native `NX_ZOOM` pinch gesture, smooth/stepless) |
-| Mission Control / Exposé | 3-finger swipe up / down | `Ctrl+Up` / `Ctrl+Down` |
-| Switch spaces | 3-finger swipe left / right | `Ctrl+Left` / `Ctrl+Right` |
-| Voice / text | type with iOS keyboard dictation, tap 发送 | `pbcopy` → `⌘V` → optional `⏎` → restore clipboard |
-| Keys | 删除 / Esc / ⏎ buttons, 仅粘贴 | Backspace / Escape / Return |
+| Move cursor | 1-finger drag | `MouseMoved` |
+| Left click | 1-finger tap | left down + up |
+| Double click | two quick taps | down/up with click state 1 → 2 |
+| Drag & drop | double-tap, then hold and move | `LeftMouseDown`, `MouseDragged…`, `LeftMouseUp` |
+| Right click | 1-finger long press (≥ 380 ms) | right down + up |
+| Right click (alt) | 2-finger quick tap | right down + up |
+| Scroll | 2-finger slide (vertical + horizontal, momentum) | pixel `ScrollWheel` (invertible) |
+| Screen zoom | 2-finger pinch | macOS Accessibility Zoom (`NX_ZOOM`), smooth and stepless |
+| Mission Control / App Exposé | 3-finger swipe up / down | `Ctrl+↑` / `Ctrl+↓` |
+| Switch Spaces | 3-finger swipe left / right | continuous Space switch (Dock swipe) |
+| Launchpad | 3-finger pinch in / out | open / close Launchpad |
+| Find pointer | shake the touchpad quickly | enlarges the cursor and centers it on screen |
 
-Phone UI: full-screen touchpad, floating top bar for status + 「⌨ 输入」panel + settings; settings sheet for touchpad sensitivity, scroll sensitivity, scroll invert, auto-Enter after send. Screen Wake Lock keeps the page alive; the phone stays connected with auto-reconnect.
+### Text & voice
 
-## Quick start (Mac)
+- Tap **⌨ 输入**, type or use the iOS keyboard mic to dictate, then tap **发送** to paste into the focused Mac field — optionally followed by Return.
+- **清空** clears the phone draft only.
+- Focus-aware: when a text field gains focus on the Mac, the input panel can pop up automatically (toggle in settings).
+- Phone-side settings: touchpad sensitivity, scroll sensitivity, invert scroll, auto-Enter after send, auto-open input panel.
+- Screen Wake Lock keeps the page alive; WebSocket auto-reconnects with backoff.
 
-Requirements: macOS, Python 3.10+ (tested on 3.15), `openssl` (or `mkcert`), and **Accessibility permission** for the terminal app you launch from. Pinch-to-zoom uses macOS system screen zoom: enable **系统设置 → 辅助功能 → 缩放 → 配合修饰键使用滚动手势缩放** (System Settings → Accessibility → Zoom → Use scroll gesture with modifier keys to zoom).
+## Quick start
+
+**Requirements:** macOS, Python 3.10+ (tested on 3.15), `openssl` (built in) or [mkcert](https://github.com/FiloSottile/mkcert), an iPhone on the **same LAN**, and Accessibility permission for the terminal you launch from.
 
 ```bash
-cd /Users/qchailqin/orca/projects/pocketpad
+git clone https://github.com/Qchail/pocketpad.git
+cd pocketpad
 ./run.sh
 ```
 
-`run.sh` creates `.venv`, installs dependencies, and starts the server. It prints a terminal **QR code** for the preferred https URL (scan it with the iPhone Camera app), plus the plain URLs as a fallback:
+`run.sh` creates `.venv`, installs the dependencies, builds the tiny native Dock-swipe helper (Objective-C, compiled with `clang` if available), and starts the server. It prints a terminal **QR code** for the recommended HTTPS URL plus fallback links:
 
 ```
   [QR code]
@@ -46,63 +82,130 @@ cd /Users/qchailqin/orca/projects/pocketpad
   [纯HTTP·仅触控/键盘] http://192.168.1.20:47801/?t=4f3a...
 ```
 
-Scan the QR (or open the **https** URL in iPhone Safari, same Wi-Fi). The `?t=` token is stored in `localStorage` and stripped from the URL, so you can add to Home Screen and open it again without it.
+**First-time order matters:** if you want a trusted certificate (recommended, and required for Add to Home Screen), install the CA **first** — when mkcert is active the banner prints ① the CA profile QR with install/trust steps, then ② the touchpad QR. Trust the CA, then scan the touchpad QR. You can skip ① entirely and tap *Show Details → Visit this website* after scanning ②, at the cost of the warning coming back on later sessions.
 
-Useful flags: `--check` (print IPs, cert mode, AX permission, token), `--regenerate-cert`, `--new-token`, `--https-port`, `--http-port`, `--no-https`, `-v`.
+The `?t=` token is stored in `localStorage` and stripped from the URL, so you can **Add to Home Screen** and reopen it later like an app.
 
-### macOS 菜单栏 App（可选）
+> [!IMPORTANT]
+> The iPhone and the Mac must be in the **same Layer-2 network**. If the Mac sits behind a second NAT/repeater (check: `traceroute <phone-or-router-ip>` showing an extra hop, or different `/24` subnets), the phone cannot reach the server — see [Troubleshooting](#troubleshooting).
+
+### Check everything first
 
 ```bash
-./scripts/build_mac.sh          # 生成 dist/pocketpad.app
+./run.sh --check
+```
+
+Prints version, Accessibility grant status, LAN IPs, certificate mode, and the pairing token without starting the server.
+
+### macOS menu-bar app (optional)
+
+```bash
+./scripts/build_mac.sh     # builds dist/pocketpad.app (PyInstaller)
 open dist/pocketpad.app
 ```
 
-App 常驻菜单栏，启动时会自动弹出配对二维码窗口；菜单里可以重新显示二维码、复制访问地址/根证书地址、重新生成令牌、查看辅助功能权限和打开日志文件夹。首次使用需要在 **系统设置 → 隐私与安全性 → 辅助功能** 中勾选 **pocketpad** 并重新启动。打包版与开发版共用 `~/.config/pocketpad/` 和配对令牌。需要 Developer ID 签名时：`CODESIGN_IDENTITY="Developer ID Application: …" ./scripts/build_mac.sh`。
+The app lives in the menu bar and pops a pairing QR window on launch. Its menu can re-show the QR code, copy the access URLs / root-CA URL, regenerate the token, check Accessibility permission, and open the log folder. Grant **System Settings → Privacy & Security → Accessibility** to `pocketpad` and relaunch it after the first install. The packaged app shares `~/.config/pocketpad/` and the pairing token with the dev checkout. For a Developer ID signature:
 
-## Required permissions / certificates
+```bash
+CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build_mac.sh
+```
 
-1. **Accessibility (辅助功能)** — without it the server cannot synthesize mouse/keyboard events. It will print an AX warning; grant it to the terminal you run `run.sh` from:
-   *System Settings → Privacy & Security → Accessibility →* enable Terminal / iTerm / Orca. Then restart `run.sh`. Verify with `./run.sh --check` (`accessibility: granted`).
-   *(Synthetic events are also dropped while a Secure Input password field is focused.)*
-2. **HTTPS trust on the phone** — recommended for the PWA and secure-only APIs. 
-   - **Best:** install [mkcert](https://github.com/FiloSottile/mkcert) (`brew install mkcert`), then restart `./run.sh` (it auto-switches to mkcert and prints the CA path). On the iPhone scan the second QR in the banner (or open `http://<mac-ip>:47801/ca.mobileconfig`), allow the profile download, install it via *Settings → Downloaded Profile* (or *General → VPN & Device Management*) — it is named **pocketpad Root CA**, signed by `mkcert …` — then enable full trust in *Settings → General → About → Certificate Trust Settings* (the entry is the mkcert certificate). Fully trusted, no warnings. (`/ca.pem` is also available as a plain certificate download.) On the Mac itself, `mkcert -install` trusts the CA for desktop browsers.
-   - **Without mkcert:** a self-signed cert is generated. On iPhone Safari tap *Show Details → Visit this website* once.
-3. **Local Network** (iOS 14+) — allow when Safari asks.
+## Permissions & HTTPS
 
-## Using it
+### 1. Accessibility (辅助功能)
 
-1. Start `./run.sh`, scan the terminal QR code with the iPhone Camera app.
-2. **Touchpad:** drag a finger to move the cursor; tap to click; hold ~0.4 s then move to drag-and-drop; two-finger tap = right-click; two-finger slide = scroll.
-3. **输入文字:** 点右上角「⌨ 输入」展开输入面板，点文本框弹出键盘并用 🎤 听写，点「发送」粘贴到 Mac 当前输入框。
-4. **Voice:** tap the textarea → iPhone keyboard appears → tap the 🎤 dictation key → speak → tap 发送. The text is pasted into whatever Mac field is focused, then Returns (configurable). Tap 收起键盘 to bring back the touchpad. 仅粘贴 pastes without Enter; 🗑 清空 only clears the phone draft.
+Without it the server cannot synthesize mouse/keyboard events. Grant it to the **terminal app** you run `./run.sh` from (or to `pocketpad.app` when using the menu-bar build):
+
+*System Settings → Privacy & Security → Accessibility → enable Terminal / iTerm / your terminal app*, then restart `./run.sh`. Verify with `./run.sh --check`.
+
+Also note: synthetic keystrokes are dropped while a password field has **Secure Input** active.
+
+### 2. Trusted HTTPS on the phone (recommended)
+
+HTTPS unlocks PWA install and iOS-only secure APIs. Two modes:
+
+**mkcert (recommended).** Install `mkcert` (`brew install mkcert`), restart `./run.sh`; it switches automatically and prints a second QR for the CA profile:
+
+1. Scan the CA QR (or open `http://<mac-ip>:47801/ca.mobileconfig` on the phone) → allow the profile download.
+2. Install it in *Settings → Profile Downloaded* (or *General → VPN & Device Management*) — it is named **pocketpad Root CA**.
+3. Enable full trust in *Settings → General → About → Certificate Trust Settings*.
+
+That's a one-time step; the same root CA (and `mkcert -install` on the Mac) keeps working across restarts and IP changes, because certificates are re-issued for the new IPs automatically. `/ca.pem` is also available as a plain certificate download.
+
+**No cert install needed.** Whether the cert comes from mkcert or from the built-in openssl fallback, you can skip installing the CA entirely: on iPhone Safari tap *Show Details → Visit this website* and everything works for that session. The plain-HTTP port (47801) also works as a fallback for touchpad and paste.
+
+Installing and trusting the CA (steps above) buys you two conveniences instead of one-tap bypass: no warning after Safari restarts or after the certificate is re-issued for a new IP, and **Add to Home Screen / standalone PWA launches work reliably** (the bypass is not persisted in standalone mode, where you'd otherwise get a blank page).
+
+### 3. Local Network permission (iOS)
+
+Allow when Safari asks. For pinch-to-zoom, enable the system zoom gesture once on the Mac:
+
+*System Settings → Accessibility → Zoom → Use scroll gesture with modifier keys to zoom*.
+
+## Usage
+
+1. Start `./run.sh` (or the menu-bar app). On first run, trust the CA (step ①) if you want a clean browser/PWA experience, then scan the touchpad QR (step ②).
+2. Put the phone flat and use the whole screen as the touchpad. See the gesture table above.
+3. Tap **⌨ 输入** → the textarea focuses and the iOS keyboard appears → tap the 🎤 dictation key on the keyboard → speak → tap **发送**. The text is pasted into whatever Mac field is focused and, by default, followed by Return.
+4. Tap **关闭** to hide the input panel and return to the touchpad.
 
 ## Configuration
 
-Server state lives in `~/.config/pocketpad/`: `state.json` (token), `cert.pem` / `key.pem`, `cert-meta.json`. Override the directory with `POCKETPAD_STATE_DIR` env var. Phone-side settings are per-device in `localStorage`.
+Server state lives in `~/.config/pocketpad/`:
+
+| File | Purpose |
+| --- | --- |
+| `state.json` | pairing token |
+| `cert.pem` / `key.pem` | TLS certificate with all local IPs as SANs |
+| `cert-meta.json` | cert mode, names, and CA path |
+| `pocketpad.log` | menu-bar app log |
+
+Override the directory with the `POCKETPAD_STATE_DIR` environment variable. Phone-side settings are stored per-device in `localStorage`.
+
+### CLI flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--https-port PORT` | `47800` | HTTPS / WebSocket port |
+| `--http-port PORT` | `47801` | plain HTTP fallback port |
+| `--bind ADDR` | `0.0.0.0` | listen address (use `127.0.0.1` for local-only) |
+| `--no-https` | off | disable the HTTPS listener |
+| `--no-http` | off | disable the HTTP fallback listener |
+| `--new-token` | off | rotate the pairing token (old links stop working) |
+| `--regenerate-cert` | off | force a new TLS certificate |
+| `--check` | off | print environment diagnostics and exit |
+| `-v`, `--verbose` | off | verbose logging |
+
+## Security
+
+- Everything stays on your LAN. **Do not port-forward** 47800/47801 to the internet.
+- Control requires the bearer token from the pairing URL. Anything without the token is rejected by `/ws` and `/tap`.
+- Rotate the token with `--new-token` if it leaks; reopen the new link on the phone.
+- The server never captures audio and never stores what you type.
 
 ## Troubleshooting
 
-- **Cursor doesn't move / text doesn't paste:** AX permission missing — check `./run.sh --check`; grant to the exact app running Python and restart.
-- **页面提示"未配对" or 401:** token mismatch after `--new-token` — reopen the printed link.
-- **HTTPS page won't load on phone:** firewall blocking port 47800/47801, or phone on another VLAN/guest network. Check with `curl -k https://<mac-ip>:47800/healthz`.
-- **Gyro unavailable:** watch for iOS Safari's "Motion & Orientation Access" setting; must be HTTPS via LAN IP or `.local` (not `localhost`).
-- **mkcert CA not trusted:** reinstall CA profile and enable it in *Certificate Trust Settings*.
-- **Text pasted into the wrong place:** pasting always goes to the currently focused Mac field; make sure the target field is focused before tapping 发送.
-- **Menu bar app:** run `./scripts/build_mac.sh` and open `dist/pocketpad.app`; logs are in `~/.config/pocketpad/pocketpad.log`.
+| Symptom | Likely cause / fix |
+| --- | --- |
+| White screen or "cannot open page" on the phone | Phone and Mac are not on the same LAN — check for different `/24` subnets, guest Wi-Fi, AP isolation, or a repeater/NAT behind the main router. From the Mac: `curl -k https://<mac-ip>:47800/healthz`; from the phone open `http://<mac-ip>:47801/?t=<token>`. |
+| Cursor doesn't move / text doesn't paste | Accessibility permission missing. `./run.sh --check` should show `已授予 ✓`; grant it to the exact app running Python (or `pocketpad.app`) and restart. |
+| Page shows "尚未配对" | The token in `localStorage` no longer matches (e.g. after `--new-token`). Reopen the printed link with `?t=…`. |
+| HTTPS page won't load on phone | Firewall blocking 47800/47801; or the cert does not cover the current IP (restart the server to re-issue). `curl -k https://<mac-ip>:47800/healthz` isolates it. |
+| A click lands somewhere unexpected | The focus watcher popped the input panel; or you tapped the pad instead of an iOS keyboard button. Toggle auto-open in settings. |
+| Text pasted into the wrong field | Pasting goes to whatever is focused on the Mac — tap the target field first (or let auto-open focus it). |
+| Two-finger scroll feels wrong | Tune scroll sensitivity / invert scroll in the phone settings sheet. |
+| Menu-bar app logs | `~/.config/pocketpad/pocketpad.log` (menu: open log folder). |
 
-## Roadmap (not in MVP)
+## Roadmap
 
-- Login auto-start and Developer ID notarization for the `.app` bundle.
-- Configurable modifier/combo key buttons and on-site keyboard (not just phone IME dictation).
-- mDNS discovery (`pocketpad.local`) and QR code in the banner for instant pairing.
-- Wake the Mac / prevent sleep; multiple phones; app-specific profiles; scroll acceleration; cursor speed curve.
-- Optional on-device Speech framework streaming for languages without iOS dictation.
+- [ ] Developer ID notarized release and Homebrew tap (`brew install --cask pocketpad`)
+- [ ] Launch at login
+- [ ] Configurable modifier / combo key buttons and an on-screen keyboard
+- [ ] mDNS discovery (`pocketpad.local`) and QR display for instant pairing
+- [ ] Wake the Mac / prevent sleep; multiple phones; app-specific profiles
+- [ ] Scroll acceleration and a cursor speed curve
 
-## Research notes (why not off-the-shelf?)
-
-Existing open-source options were surveyed (GitHub API, Nov 2026): no project combines a full-screen iPhone trackpad with MacBook-style gestures + phone-dictation-to-Mac paste. Closest: `rahatsagor/CmdPalm` (macOS 15+ Apple Silicon, browser touchpad + voice typing, AGPL-3.0, license too restrictive to copy), `diegoyleowu/VoiceBridge` (macOS voice paste+Cmd+V+Enter, MIT — needs separate voice input), `yaozixi79-netizen/air-remote` (Android/Windows). pocketpad implements the missing Mac/iPhone path.
-
-## Project layout
+## Project structure
 
 ```
 pocketpad/
@@ -110,22 +213,30 @@ pocketpad/
 │  ├─ __main__.py       # CLI flags, --check
 │  ├─ config.py         # ports, token, state dir
 │  ├─ certs.py          # mkcert or openssl self-signed cert with LAN SANs
-│  ├─ input_control.py  # Quartz mouse/keyboard synthesis, AX check
+│  ├─ input_control.py  # Quartz mouse/keyboard synthesis, AX, screen zoom, Launchpad
+│  ├─ focus_watch.py    # tracks focused macOS text fields (auto-open input panel)
 │  ├─ macos_app.py      # menu-bar app (status item, QR window, permissions)
-│  ├─ paths.py          # resource paths for source and frozen app
+│  ├─ paths.py          # resource paths for source and frozen builds
+│  ├─ dockswipe_helper.m# tiny Objective-C helper for continuous Space switching
 │  └─ server.py         # aiohttp HTTPS + HTTP + WebSocket server
-├─ web/
-│  ├─ index.html        # phone UI (full-screen touchpad, collapsible input panel, settings)
-│  ├─ style.css
-│  ├─ app.js            # touch gestures, WS protocol, dictation handoff
-│  ├─ manifest.webmanifest / icon.svg  # PWA "Add to Home Screen"
-├─ docs/DESIGN.md       # architecture & protocol
+├─ web/                 # phone PWA (touch gestures, WS protocol, dictation panel)
+├─ docs/DESIGN.md       # architecture, wire protocol, security model
 ├─ app.py               # entry point for the packaged .app
 ├─ scripts/build_mac.sh # PyInstaller build: helper, icon, signing
-├─ run.sh               # one-command launcher
+├─ run.sh               # one-command launcher with auto-reload
 └─ requirements.txt / requirements-dev.txt
+```
+
+## Contributing
+
+Issues and PRs are welcome. Good first areas: gesture tuning, iPhone models / iOS versions quirks, Windows/Linux server ports, and translation of the UI. For bigger changes, open an issue first — the wire protocol and design rationale are documented in [`docs/DESIGN.md`](docs/DESIGN.md).
+
+```bash
+./run.sh -v             # run with verbose server logs (auto-reloads on source changes)
+./run.sh --check        # environment diagnostics
+./scripts/build_mac.sh  # rebuild the menu-bar .app
 ```
 
 ## License
 
-MIT.
+MIT © 2026 Qchail

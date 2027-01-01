@@ -379,7 +379,28 @@ def _print_banner(
     elif http_port:
         primary_url = f"http://{ips[0]}:{http_port}/?t={token}"
 
-    lines.append("  pocketpad 已启动 — 用 iPhone 相机扫下面的二维码，或用 Safari 打开地址：")
+    lines.append("  pocketpad 已启动")
+    lines.append("")
+    is_mkcert = cert_info.get("mode") == "mkcert"
+    ca_url = f"http://{ips[0]}:{http_port}/ca.mobileconfig" if (is_mkcert and http_port) else None
+    if ca_url:
+        lines.append("  ① 首次使用：先安装根证书（只需一次）")
+        lines.append("     用 iPhone 相机扫下面的二维码 → 允许下载描述文件 →")
+        lines.append("     设置 → 已下载描述文件（或 通用→VPN与设备管理）安装 pocketpad Root CA →")
+        lines.append("     设置 → 通用 → 关于本机 → 证书信任设置 → 打开 pocketpad Root CA 开关")
+        lines.append("")
+        try:
+            from .qrterm import render_terminal_qr
+
+            lines.extend("  " + ln for ln in render_terminal_qr(ca_url).splitlines())
+        except Exception as err:
+            lines.append(f"  (二维码生成失败: {err})")
+        lines.append("")
+        lines.append(f"     下载地址: {ca_url}")
+        lines.append("")
+        lines.append("  ② 然后扫下面的二维码打开触控板（或把它添加到主屏幕）：")
+    else:
+        lines.append("  用 iPhone 相机扫下面的二维码，或在 Safari 打开地址：")
     lines.append("")
     if primary_url:
         try:
@@ -397,27 +418,10 @@ def _print_banner(
             lines.append(f"    [纯HTTP·仅触控/键盘] http://{ip}:{http_port}/?t={token}")
     lines.append("")
     lines.append(f"  配对令牌: {token}")
-    if cert_info.get("mode") == "mkcert":
+    if is_mkcert:
         ca = cert_info.get("ca") or "rootCA.pem"
         lines.append(f"  证书: mkcert（根证书在 {ca}）")
-        if http_port:
-            ca_url = f"http://{ips[0]}:{http_port}/ca.mobileconfig"
-            lines.append("")
-            lines.append("  首次使用：用 iPhone 相机扫下面的二维码 → 允许下载描述文件，")
-            lines.append("  到 设置 → 已下载描述文件（或 通用→VPN与设备管理）安装 pocketpad Root CA，")
-            lines.append("  再到 设置→通用→关于本机→证书信任设置 打开 pocketpad Root CA 开关（只需一次）：")
-            lines.append("")
-            try:
-                from .qrterm import render_terminal_qr
-
-                lines.extend(
-                    "  " + ln for ln in render_terminal_qr(ca_url).splitlines()
-                )
-            except Exception as err:
-                lines.append(f"  (二维码生成失败: {err})")
-            lines.append("")
-            lines.append(f"  下载地址: {ca_url}")
-        else:
+        if not ca_url:
             lines.append(
                 "  首次使用: 把上面的根证书隔空投送到 iPhone 安装，"
                 "再到 设置→通用→关于本机→证书信任设置 启用"

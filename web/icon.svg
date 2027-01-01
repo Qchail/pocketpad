@@ -15,9 +15,9 @@
   </defs>
   <rect width="180" height="180" rx="42" fill="url(#bg)"/>
   <rect x="1" y="1" width="178" height="178" rx="41" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="2"/>
-  <circle cx="90" cy="72" r="58" fill="#6d7cff" opacity=".10"/>
-  <rect x="64" y="40" width="52" height="100" rx="15" fill="none" stroke="url(#accent)" stroke-width="6" filter="url(#glow)"/>
-  <path d="M90 124h.01" stroke="#dfe4ff" stroke-width="7" stroke-linecap="round"/>
-  <path d="M77 62c7-5 19-5 26 0" stroke="url(#accent)" stroke-width="5" stroke-linecap="round" opacity=".6"/>
+  <circle cx="90" cy="90" r="58" fill="#6d7cff" opacity=".10"/>
+  <rect x="64" y="42" width="52" height="100" rx="15" fill="none" stroke="url(#accent)" stroke-width="6" filter="url(#glow)"/>
+  <path d="M90 126h.01" stroke="#dfe4ff" stroke-width="7" stroke-linecap="round"/>
+  <path d="M77 64c7-5 19-5 26 0" stroke="url(#accent)" stroke-width="5" stroke-linecap="round" opacity=".6"/>
   <path d="M117 106l31 12.5-13 5.5 10 17-9.5 5.5-10-17-9 11z" fill="#f1f4ff" stroke="#0b0d14" stroke-width="3" stroke-linejoin="round"/>
 </svg>
